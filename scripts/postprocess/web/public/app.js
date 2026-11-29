@@ -2416,7 +2416,7 @@ async function runDiscovery() {
     !payload.transcriptVttPath
   ) {
     addStatus(
-      "Fill in MP3 + transcript paths. Discovery will run automatically.",
+      "No episode loaded - pick one from the episode list once its files are exported (the list refreshes when you return to this window), or fill in the paths by hand.",
     );
     return;
   }
@@ -5251,6 +5251,9 @@ const episodePickerSummary = document.getElementById(
 const episodePickerList = document.getElementById("episode-picker-list");
 
 let episodePickerEpisodes = [];
+// The picker presents itself once when the app opens with nothing loaded - but
+// only once, so a deliberate collapse isn't fought by later refreshes.
+let episodePickerAutoOpened = false;
 
 async function refreshEpisodePicker() {
   try {
@@ -5360,6 +5363,11 @@ function renderEpisodePicker() {
   episodePickerSection.style.display = episodePickerEpisodes.length
     ? "block"
     : "none";
+
+  if (!currentMp3 && episodePickerEpisodes.length && !episodePickerAutoOpened) {
+    episodePickerAutoOpened = true;
+    episodePickerSection.open = true;
+  }
 }
 
 function loadEpisodeFromPicker(episode) {
@@ -5383,6 +5391,12 @@ function loadEpisodeFromPicker(episode) {
   renderEpisodePicker();
   runDiscovery();
 }
+
+// Coming back to the window usually means files were just exported or another
+// surface changed something - one cheap folder scan keeps the list honest.
+window.addEventListener("focus", () => {
+  refreshEpisodePicker();
+});
 
 prefillFromQuery();
 refreshEpisodePicker();

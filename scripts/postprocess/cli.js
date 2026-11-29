@@ -193,10 +193,17 @@ function prepareLaunch({ repoRoot, args = { _: [] } }) {
     if (args["episode-number"] !== undefined) {
       throw error;
     }
-    discovered = discoverLatestEpisodeInputs({ episodesRoot });
-    console.warn(
-      `Requested inferred episode ths-${String(resolved.season).padStart(2, "0")}-${String(resolved.episode).padStart(2, "0")} not found; using latest available on disk instead.`,
-    );
+    try {
+      discovered = discoverLatestEpisodeInputs({ episodesRoot });
+      console.warn(
+        `Requested inferred episode ths-${String(resolved.season).padStart(2, "0")}-${String(resolved.episode).padStart(2, "0")} not found; using latest available on disk instead.`,
+      );
+    } catch {
+      // No episode has its files yet (released folders cleaned out, the next
+      // export still pending). Not an error: the UI opens empty and the episode
+      // picker lists the folders that do exist.
+      discovered = null;
+    }
   }
 
   return {
@@ -206,14 +213,16 @@ function prepareLaunch({ repoRoot, args = { _: [] } }) {
     // title or (inferred) date would read as user-typed on the first discovery and
     // beat the saved review edits - the bug where a chosen title reverted on
     // restart. An explicit --episode-number date is genuinely user-supplied.
-    defaults: {
-      mp3Path: discovered.mp3Path,
-      transcriptMdPath: discovered.transcriptMdPath,
-      transcriptVttPath: discovered.transcriptVttPath,
-      ...(args["episode-number"] !== undefined
-        ? { publishDate: resolved.publishDate }
-        : {}),
-    },
+    defaults: discovered
+      ? {
+          mp3Path: discovered.mp3Path,
+          transcriptMdPath: discovered.transcriptMdPath,
+          transcriptVttPath: discovered.transcriptVttPath,
+          ...(args["episode-number"] !== undefined
+            ? { publishDate: resolved.publishDate }
+            : {}),
+        }
+      : {},
   };
 }
 
@@ -259,7 +268,13 @@ async function main() {
     openBrowser(url);
   });
 
-  console.log(`Discovered episode folder: ${discovered.folderPath}`);
+  if (discovered) {
+    console.log(`Discovered episode folder: ${discovered.folderPath}`);
+  } else {
+    console.log(
+      "No episode has its files yet - opening empty; pick an episode in the UI once its files are exported.",
+    );
+  }
   console.log(
     `Episode code: ths-${String(resolved.season).padStart(2, "0")}-${String(resolved.episode).padStart(2, "0")}`,
   );
