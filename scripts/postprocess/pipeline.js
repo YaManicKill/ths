@@ -953,6 +953,11 @@ function startBackgroundAiAnalysis({
           fs.writeFileSync(vttPath, vttResult.text, "utf8");
         }
         appliedFixes = mdResult.applied;
+        for (const fix of mdResult.refused) {
+          console.log(
+            `Transcript check: refused fix "${fix.quote}" -> "${fix.correction}" - speaker labels are never edited`,
+          );
+        }
       }
       await episodeState.updateState(episodeDir, (state) => {
         if (!state) {
@@ -1354,6 +1359,11 @@ async function runPipeline(inputOptions = {}) {
   for (const fix of vttFixResult.missed) {
     onProgress(
       `Warning: fix not applied to transcript.vtt (text not found verbatim): "${fix.quote}"`,
+    );
+  }
+  for (const fix of mdFixResult.refused) {
+    onProgress(
+      `Warning: refused transcript fix "${fix.quote}" -> "${fix.correction}" - speaker labels are never edited`,
     );
   }
 

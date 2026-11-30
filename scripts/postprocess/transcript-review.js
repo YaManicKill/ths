@@ -5,7 +5,7 @@ const { fileExists, readJson, writeJson } = require("./utils");
 
 // Bump when the prompt, schema, or chunking changes so cached verdicts from the old
 // request shape are not reused.
-const PROMPT_VERSION = 5;
+const PROMPT_VERSION = 6;
 const MAX_CHUNK_CHARS = 24_000;
 // Chapter chunks are merged up to this size before sending: Gemini handles large inputs
 // well, and the free tier allows only a handful of requests per minute/day, so a full
@@ -65,6 +65,10 @@ function buildSystemPrompt(hostNames = []) {
     "- Do not flag grammar, filler words, informal speech, or stylistic issues - this is a",
     "  conversational podcast and the transcript should stay faithful to what was said.",
     "- Do not flag markdown or timestamp formatting.",
+    '- NEVER flag speaker labels or speaker attribution. The "**Name:**" labels (and any',
+    "  bare \"Name:\") say who is speaking; they are the recording's ground truth, and",
+    "  reassigning a line to a different speaker is never a mistranscription fix. Any",
+    "  finding whose quote or correction contains a speaker label is discarded.",
     "- Game titles, character names, and farming terms come up often; a title that reads as",
     "  nonsense words may be a real game name - only flag it when context contradicts it.",
     "- An empty findings list is the expected result for most sections.",
@@ -77,6 +81,8 @@ function buildSystemPrompt(hostNames = []) {
       "spellings of their names. Any other spelling of a host's name (for example",
       '"Cody" for "Codey", or "Jonny" for "Jonnie") is a mistranscription: flag it',
       "with high confidence and correct it to the exact spelling listed here.",
+      "Never correct one host's name into a different host's name - that reassigns",
+      "words to the wrong person. Only fix misspellings of the same name.",
     );
   }
 
@@ -217,6 +223,34 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// A fix that touches a speaker label is refused outright, whatever the model's
+// confidence: fixes are global replacements applied in sequence, so an innocent-
+// looking "Al:" -> "Dalan:" plus "Dalan:" -> "Al:" pair once reassigned every line
+// of an episode to one host. Who is speaking is the recording's ground truth, not
+// the model's to edit - refused here AND at apply time, so a bad fix remembered in
+// an older episode state is disarmed on the next re-run too.
+const SPEAKER_LABEL_PATTERNS = [
+  /\*\*[^*\n]*:\*\*/, // markdown "**Name:**" label
+  /<\/?v[\s.>]/i, // VTT voice tag
+  /^[A-Za-z][A-Za-z .'-]{0,30}:$/, // bare "Name:" - a label minus its markup
+];
+
+function touchesSpeakerLabel(fix) {
+  return [fix?.quote, fix?.correction].some((text) => {
+    const value = String(text || "").trim();
+    return SPEAKER_LABEL_PATTERNS.some((pattern) => pattern.test(value));
+  });
+}
+
+// "Dalan" -> "Al" with no label markup is the same reassignment in disguise; a real
+// spelling fix never has a *different* host's name as its correction.
+function swapsHostName(quote, correction, hostNames) {
+  const names = (hostNames || []).map((name) => String(name).toLowerCase());
+  const from = String(quote || "").trim().toLowerCase();
+  const to = String(correction || "").trim().toLowerCase();
+  return from !== to && names.includes(from) && names.includes(to);
+}
+
 // All quote matching is word-bounded: a quote that starts or ends mid-letter must not
 // match inside a longer word, or a high-confidence "Cody" -> "Codey" finding would
 // silently rewrite every correct "Codey" into "Codeyey" across both transcripts.
@@ -346,11 +380,18 @@ async function reviewTranscript({
       if (!quoteOccursIn(transcriptMdText, quote)) {
         continue;
       }
+      const correction = String(raw.correction || "").trim();
+      if (
+        touchesSpeakerLabel({ quote, correction }) ||
+        swapsHostName(quote, correction, hostNames)
+      ) {
+        continue;
+      }
       seenQuotes.add(quote);
 
       findings.push({
         quote,
-        correction: String(raw.correction || "").trim(),
+        correction,
         reason: String(raw.reason || "").trim(),
         confidence: raw.confidence === "high" ? "high" : "medium",
         chapterTitle: chunk.chapterTitle,
@@ -384,11 +425,16 @@ function applyTranscriptFixes(text, fixes) {
   let result = String(text || "");
   const applied = [];
   const missed = [];
+  const refused = [];
 
   for (const fix of fixes || []) {
     const quote = String(fix.quote || "");
     const correction = String(fix.correction || "");
     if (!quote || !correction || quote === correction) {
+      continue;
+    }
+    if (touchesSpeakerLabel({ quote, correction })) {
+      refused.push(fix);
       continue;
     }
     if (!quoteOccursIn(result, quote)) {
@@ -400,7 +446,7 @@ function applyTranscriptFixes(text, fixes) {
     applied.push(fix);
   }
 
-  return { text: result, applied, missed };
+  return { text: result, applied, missed, refused };
 }
 
 // Discovery re-runs on every input change and again before each run, so verdicts are
