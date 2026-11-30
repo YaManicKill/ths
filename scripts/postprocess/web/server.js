@@ -687,6 +687,10 @@ function findEpisodeOutputDirByCode(repoRoot, codePrefix) {
     loadPostprocessConfig(repoRoot).outputRoot,
   );
   const queue = [{ dir: outputRoot, depth: 0 }];
+  // A retitled run leaves the old folder behind, so one code can match several
+  // folders; the one holding the state file is the live one, in whatever order the
+  // filesystem lists them.
+  let firstMatch = null;
   while (queue.length > 0) {
     const { dir, depth } = queue.shift();
     let entries = [];
@@ -700,14 +704,19 @@ function findEpisodeOutputDirByCode(repoRoot, codePrefix) {
         continue;
       }
       if (entry.name.startsWith(codePrefix)) {
-        return path.join(dir, entry.name);
+        const candidate = path.join(dir, entry.name);
+        if (fs.existsSync(episodeState.statePath(candidate))) {
+          return candidate;
+        }
+        firstMatch = firstMatch || candidate;
+        continue;
       }
       if (depth + 1 < 3) {
         queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
       }
     }
   }
-  return null;
+  return firstMatch;
 }
 
 function pidIsAlive(pid) {
@@ -1186,11 +1195,17 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
           state && fs.existsSync(episodeMdPath)
             ? fs.readFileSync(episodeMdPath, "utf8")
             : null;
+        const dismissedTranscriptFixes = Array.isArray(
+          state?.dismissedTranscriptFixes,
+        )
+          ? state.dismissedTranscriptFixes
+          : [];
         const existingTranscriptFindings =
           episodeMdText && Array.isArray(state?.transcriptReview?.findings)
             ? state.transcriptReview.findings.filter(
                 (finding) =>
                   finding.confidence !== "high" &&
+                  !dismissedTranscriptFixes.includes(finding.quote) &&
                   quoteOccursIn(episodeMdText, finding.quote),
               )
             : [];
@@ -1235,6 +1250,7 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
               ? state.clipApprovals
               : null,
             existingTranscriptFindings,
+            dismissedTranscriptFixes,
             shownotesLinkSeeds:
               discovered.shownotesLinkSeeds || discovered.hiddenLinks,
             existingShownotesLinks: Array.isArray(state?.shownotesLinks)
@@ -1841,6 +1857,46 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
         // Refused while a job runs, and the delete is serialized behind any of that
         // job's queued writes; a straggler after the delete no-ops on the runId check.
         await episodeState.resetEpisodeState(episodeDir);
+        sendJson(res, 200, { success: true });
+      } catch (error) {
+        sendJson(res, 400, { success: false, error: error.message });
+      }
+      return;
+    }
+
+    // A dismissed medium-confidence suggestion stays dismissed: the quote is
+    // remembered in the state file and filtered out of every later discovery, so
+    // saying "no" once is enough even though the review verdict itself is cached.
+    if (
+      req.method === "POST" &&
+      pathname === "/api/dismiss-transcript-finding"
+    ) {
+      try {
+        const body = await readRequestBody(req);
+        const payload = JSON.parse(body || "{}");
+        const episodeDir = String(payload.episodeDir || "").trim();
+        const quote = String(payload.quote || "").trim();
+        if (!episodeDir || !quote) {
+          sendJson(res, 400, {
+            success: false,
+            error: "Missing episodeDir or quote",
+          });
+          return;
+        }
+
+        await episodeState.updateState(episodeDir, (state) => {
+          if (!state) {
+            return null;
+          }
+          const dismissed = Array.isArray(state.dismissedTranscriptFixes)
+            ? state.dismissedTranscriptFixes
+            : [];
+          if (!dismissed.includes(quote)) {
+            dismissed.push(quote);
+          }
+          state.dismissedTranscriptFixes = dismissed;
+          return state;
+        });
         sendJson(res, 200, { success: true });
       } catch (error) {
         sendJson(res, 400, { success: false, error: error.message });

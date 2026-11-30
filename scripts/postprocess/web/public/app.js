@@ -98,6 +98,9 @@ const clipEditorDirtyChecks = new Set();
 // Keyed by quote rather than index so ticks survive the fresh discovery the approve
 // flow runs (cached findings come back identical, but order is not guaranteed).
 let mediumFixAccepted = {};
+// Quotes the user said "no" to. Seeded from the state file on discovery, so a
+// dismissal outlives reloads even though the review verdicts are cached.
+let dismissedTranscriptQuotes = new Set();
 const statusLines = [];
 let statusLineSeq = 0;
 const VIDEO_STATUS_STORAGE_KEY = "ths-postprocess-video-episode-dir";
@@ -899,7 +902,9 @@ function renderTranscriptReview(review) {
 
   const findings = Array.isArray(review.findings) ? review.findings : [];
   currentTranscriptFindings = findings.filter(
-    (finding) => finding.confidence !== "high",
+    (finding) =>
+      finding.confidence !== "high" &&
+      !dismissedTranscriptQuotes.has(finding.quote),
   );
 
   if (findings.length === 0) {
@@ -952,9 +957,12 @@ function renderTranscriptFixSection() {
     meta.textContent = finding.reason || "";
     row.appendChild(meta);
 
+    const actions = document.createElement("div");
+    actions.style.cssText =
+      "display: flex; gap: 6px; align-items: center; margin-top: 6px;";
     const label = document.createElement("label");
     label.style.cssText =
-      "display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 0.9em; cursor: pointer;";
+      "display: flex; gap: 6px; align-items: center; font-size: 0.9em; cursor: pointer;";
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = Boolean(mediumFixAccepted[finding.quote]);
@@ -965,7 +973,42 @@ function renderTranscriptFixSection() {
     label.appendChild(
       document.createTextNode("Apply this fix (medium confidence)"),
     );
-    row.appendChild(label);
+    actions.appendChild(label);
+
+    // A button inside the label would also toggle the checkbox, so it sits beside it.
+    const dismissButton = document.createElement("button");
+    dismissButton.type = "button";
+    dismissButton.className = "secondary";
+    dismissButton.textContent = "Dismiss";
+    dismissButton.style.cssText =
+      "margin-left: auto; padding: 0.15rem 0.7rem; font-size: 0.85em;";
+    dismissButton.addEventListener("click", async () => {
+      dismissedTranscriptQuotes.add(finding.quote);
+      delete mediumFixAccepted[finding.quote];
+      currentTranscriptFindings = currentTranscriptFindings.filter(
+        (other) => other.quote !== finding.quote,
+      );
+      renderTranscriptFixSection();
+      try {
+        const response = await fetch("/api/dismiss-transcript-finding", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            episodeDir: currentEpisodeDir,
+            quote: finding.quote,
+          }),
+        });
+        if (!response.ok) {
+          throw new Error(`Request failed (${response.status})`);
+        }
+      } catch (error) {
+        addStatus(
+          `⚠ Could not save the dismissal (it may return on reload): ${error.message}`,
+        );
+      }
+    });
+    actions.appendChild(dismissButton);
+    row.appendChild(actions);
 
     transcriptReviewList.appendChild(row);
   });
@@ -2549,6 +2592,9 @@ async function runDiscovery() {
 
     // Unapplied medium-confidence findings come back the same way; ticks are keyed by
     // quote, so any made before the refresh carry over.
+    dismissedTranscriptQuotes = new Set(
+      result.discovered?.dismissedTranscriptFixes || [],
+    );
     const existingFindings =
       result.discovered?.existingTranscriptFindings || [];
     if (existingFindings.length > 0) {
@@ -4040,7 +4086,11 @@ async function pollAiAnalysis(episodeDir) {
         // straight on screen, exactly as a discovery restore would place them.
         currentTranscriptFindings = (
           data.transcriptReview?.findings || []
-        ).filter((finding) => finding.confidence !== "high");
+        ).filter(
+          (finding) =>
+            finding.confidence !== "high" &&
+            !dismissedTranscriptQuotes.has(finding.quote),
+        );
         renderTranscriptFixSection();
         clipApprovalState = [];
         renderClipSuggestions(data.clipSuggestions || []);
@@ -4222,6 +4272,7 @@ restartProcessButton.addEventListener("click", async () => {
   chapterImageOverrides = {};
   currentTranscriptFindings = [];
   mediumFixAccepted = {};
+  dismissedTranscriptQuotes = new Set();
   shownotesLinks = [];
   isEpisodeGenerated = false;
   currentMp3Upload = null;
@@ -4504,7 +4555,8 @@ async function postTranscriptReview({ recheck }) {
       currentTranscriptFindings = (body.review.findings || []).filter(
         (finding) =>
           finding.confidence !== "high" &&
-          !appliedQuotes.includes(finding.quote),
+          !appliedQuotes.includes(finding.quote) &&
+          !dismissedTranscriptQuotes.has(finding.quote),
       );
       if ((body.review.findings || []).length === 0) {
         addStatus("✓ AI transcript check: no likely mistranscriptions found");
@@ -5098,6 +5150,15 @@ approveButton.addEventListener("click", async () => {
       }
       addStatus("✓ Episode files written");
       isEpisodeGenerated = true;
+      // The run creates (or retitles) the episode folder, and the state file lives in
+      // it: everything keyed on the directory must follow, or the publish tab reads
+      // the stale path and reports no generation until a manual refresh.
+      const runEpisodeDir = String(
+        result.episode?.outputDirectory || "",
+      ).trim();
+      if (runEpisodeDir) {
+        currentEpisodeDir = runEpisodeDir;
+      }
       setProcessActionsVisibility();
       renderPublishChecklist();
       renderTranscriptFixSection();
@@ -5108,7 +5169,6 @@ approveButton.addEventListener("click", async () => {
             : `✓ MP3 chapter images embedded (${result.mp3ChapterImages.chaptersEmbedded} chapters)`,
         );
       }
-      const runEpisodeDir = result.episode?.outputDirectory;
       if (aiAnalysisStarted && runEpisodeDir) {
         startAiAnalysisPolling(runEpisodeDir);
       }

@@ -360,6 +360,65 @@ async function main() {
   assert.deepEqual(selectTranscriptFixes(mixedReview, []), []);
   assert.deepEqual(selectTranscriptFixes(null, undefined), []);
 
+  // Speaker attribution is never the model's to edit: a finding that quotes a
+  // speaker label, or that turns one host's name into another's, is discarded
+  // whatever its confidence. (A global "Al:" -> "Dalan:" / "Dalan:" -> "Al:" swap
+  // pair once reassigned a whole episode to one host.)
+  const speakerReview = await reviewTranscript({
+    transcriptMdText,
+    transcriptVttText,
+    chapters,
+    llm: LLM,
+    hostNames: ["Codey", "Chelsea"],
+    complete: async () => ({
+      findings: [
+        {
+          quote: "Codey:",
+          correction: "Chelsea:",
+          reason: "label swap",
+          confidence: "high",
+        },
+        {
+          quote: "Chelsea:",
+          correction: "Codey:",
+          reason: "label swap",
+          confidence: "high",
+        },
+        {
+          quote: "Codey",
+          correction: "Chelsea",
+          reason: "bare host-name swap",
+          confidence: "high",
+        },
+        {
+          quote: "grow weight",
+          correction: "grow wings",
+          reason: "legit fix rides along",
+          confidence: "high",
+        },
+      ],
+    }),
+  });
+  assert.deepEqual(
+    speakerReview.findings.map((finding) => finding.quote),
+    ["grow weight"],
+  );
+
+  // The same guard holds at apply time, so a bad fix remembered in an older episode
+  // state is refused on the next re-run instead of re-corrupting the transcripts.
+  const refusedResult = applyTranscriptFixes(
+    "**Codey:** (0h0m10s)\nHello farmers.",
+    [
+      { quote: "Codey:", correction: "Chelsea:" },
+      { quote: "**Codey:** (0h0m10s)", correction: "**Chelsea:** (0h0m10s)" },
+      { quote: "<v Codey>", correction: "<v Chelsea>" },
+      { quote: "farmers", correction: "farmer folk" },
+    ],
+  );
+  assert.equal(refusedResult.text, "**Codey:** (0h0m10s)\nHello farmer folk.");
+  assert.equal(refusedResult.refused.length, 3);
+  assert.equal(refusedResult.applied.length, 1);
+
   console.log("transcript-review test passed");
 }
 
