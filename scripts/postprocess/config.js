@@ -12,14 +12,17 @@ const DEFAULT_CONFIG = {
   episodesRoot: "~/Google Drive/My Drive/Projects/ths/Episodes",
   llm: {
     provider: "gemini",
-    model: "gemini-3.7-flash",
+    model: "gemini-4-hydrogen",
     // Free-tier quotas are per model; a rate-limited request moves down this list
     // instead of failing. An empty list disables the failover. (The older single
-    // "fallbackModel" string is still accepted.)
+    // "fallbackModel" string is still accepted.) Every entry must appear on the
+    // project's AI Studio rate-limits page - a deprecated ID gets silently routed
+    // to its successor and then shares the successor's quota bucket, which defeats
+    // the failover.
     fallbackModels: [
       "gemini-3.8-flash",
       "gemini-3.6-flash",
-      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
     ],
     apiKey: null,
   },
