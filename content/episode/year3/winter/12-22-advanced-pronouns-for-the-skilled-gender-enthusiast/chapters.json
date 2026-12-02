@@ -1,0 +1,58 @@
+{
+  "version": "1.2.0",
+  "chapters": [
+    {
+      "startTime": 0,
+      "title": "Theme Tune"
+    },
+    {
+      "startTime": 30.224,
+      "title": "Intro"
+    },
+    {
+      "startTime": 102.769,
+      "title": "What Have We Been Up To"
+    },
+    {
+      "startTime": 518.674,
+      "title": "I Know What You Released Last Month"
+    },
+    {
+      "startTime": 690.123,
+      "title": "Game News"
+    },
+    {
+      "startTime": 693.987,
+      "title": "Monsterpatch",
+      "toc": false
+    },
+    {
+      "startTime": 743.259,
+      "title": "Bitter Harvest",
+      "toc": false
+    },
+    {
+      "startTime": 815.326,
+      "title": "Tiny Eden",
+      "toc": false
+    },
+    {
+      "startTime": 965.829,
+      "title": "Usagi Shima",
+      "toc": false
+    },
+    {
+      "startTime": 1035.185,
+      "title": "Little Rocket Lab",
+      "toc": false
+    },
+    {
+      "startTime": 1087.037,
+      "title": "Princess Farmer"
+    },
+    {
+      "startTime": 2714.845,
+      "title": "Outro"
+    }
+  ]
+}
