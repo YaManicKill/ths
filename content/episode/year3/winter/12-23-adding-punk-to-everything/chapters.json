@@ -1,0 +1,163 @@
+{
+  "version": "1.2.0",
+  "chapters": [
+    {
+      "startTime": 0,
+      "title": "Theme Tune"
+    },
+    {
+      "startTime": 30.224,
+      "title": "Intro"
+    },
+    {
+      "startTime": 134.28,
+      "title": "Interview"
+    },
+    {
+      "startTime": 1143.941,
+      "title": "What Have We Been Up To"
+    },
+    {
+      "startTime": 1671.251,
+      "title": "Non-Snack News"
+    },
+    {
+      "startTime": 1679.615,
+      "title": "Pokopia",
+      "toc": false
+    },
+    {
+      "startTime": 1929.103,
+      "title": "Farlands",
+      "toc": false
+    },
+    {
+      "startTime": 2109.712,
+      "title": "Moonlight Peaks",
+      "toc": false
+    },
+    {
+      "startTime": 2194.993,
+      "title": "Wholesome Snack"
+    },
+    {
+      "startTime": 2251.809,
+      "title": "Tiny Bookshop",
+      "toc": false
+    },
+    {
+      "startTime": 2380.672,
+      "title": "Mononoke Inn",
+      "toc": false
+    },
+    {
+      "startTime": 2635.409,
+      "title": "Oomi's Nook",
+      "toc": false
+    },
+    {
+      "startTime": 2704.702,
+      "title": "Sandcastle",
+      "toc": false
+    },
+    {
+      "startTime": 2774.201,
+      "title": "Dungeons And Dragons: Long Rest Tavern",
+      "toc": false
+    },
+    {
+      "startTime": 3097.771,
+      "title": "Forager: Kingdoms",
+      "toc": false
+    },
+    {
+      "startTime": 3240.394,
+      "title": "Fangtopia",
+      "toc": false
+    },
+    {
+      "startTime": 3288.357,
+      "title": "Moomintroll: Winter's Warmth",
+      "toc": false
+    },
+    {
+      "startTime": 3407.214,
+      "title": "Minami Lane",
+      "toc": false
+    },
+    {
+      "startTime": 3494.317,
+      "title": "Dressmaker",
+      "toc": false
+    },
+    {
+      "startTime": 3666.704,
+      "title": "Fae And Fauna",
+      "toc": false
+    },
+    {
+      "startTime": 3853.724,
+      "title": "Kitaria Fables 2",
+      "toc": false
+    },
+    {
+      "startTime": 3912.607,
+      "title": "Bad Magpie",
+      "toc": false
+    },
+    {
+      "startTime": 4175.963,
+      "title": "Truth Scrapper",
+      "toc": false
+    },
+    {
+      "startTime": 4386.585,
+      "title": "Glenmara",
+      "toc": false
+    },
+    {
+      "startTime": 4499.206,
+      "title": "The Birdwatcher's Journal",
+      "toc": false
+    },
+    {
+      "startTime": 4649.106,
+      "title": "Everbloom",
+      "toc": false
+    },
+    {
+      "startTime": 4788.246,
+      "title": "Merky Bay",
+      "toc": false
+    },
+    {
+      "startTime": 5093.626,
+      "title": "Little Sheep Valley",
+      "toc": false
+    },
+    {
+      "startTime": 5174.566,
+      "title": "Haunted Cleaner",
+      "toc": false
+    },
+    {
+      "startTime": 5327.978,
+      "title": "Neighborhoods",
+      "toc": false
+    },
+    {
+      "startTime": 5369.988,
+      "title": "Bento Story",
+      "toc": false
+    },
+    {
+      "startTime": 5442.195,
+      "title": "The Regreening",
+      "toc": false
+    },
+    {
+      "startTime": 5544.671,
+      "title": "Outro"
+    }
+  ]
+}
