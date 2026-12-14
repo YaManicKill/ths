@@ -39,6 +39,18 @@ const recheckTranscriptButton = document.getElementById(
   "recheck-transcript-button",
 );
 const cancelClipsButton = document.getElementById("cancel-clips-button");
+const clipGenerationProgress = document.getElementById(
+  "clip-generation-progress",
+);
+const clipGenerationProgressText = document.getElementById(
+  "clip-generation-progress-text",
+);
+const clipGenerationProgressPercent = document.getElementById(
+  "clip-generation-progress-percent",
+);
+const clipGenerationProgressFill = document.getElementById(
+  "clip-generation-progress-fill",
+);
 const socialPostsButton = document.getElementById("social-posts-button");
 const uploadMp3Button = document.getElementById("upload-mp3-button");
 const publishMp3Button = document.getElementById("publish-mp3-button");
@@ -51,10 +63,15 @@ const moreClipSuggestionsButton = document.getElementById(
 );
 const findClipInput = document.getElementById("find-clip-input");
 const findClipButton = document.getElementById("find-clip-button");
+const suggestTitlesButton = document.getElementById("suggest-titles-button");
 const titleSuggestionsSection = document.getElementById(
   "title-suggestions-section",
 );
+const titleSuggestionsNote = document.getElementById("title-suggestions-note");
 const titleSuggestionsList = document.getElementById("title-suggestions-list");
+const moreTitleSuggestionsButton = document.getElementById(
+  "more-title-suggestions-button",
+);
 
 let currentDiscoveryData = null;
 let currentEpisodeDir = "";
@@ -68,6 +85,8 @@ const bufferScheduleButton = document.getElementById("buffer-schedule-button");
 // One fetch per session: re-discoveries (every input tweak) must not re-ask the LLM,
 // and the endpoint's content cache covers restarts.
 let titleSuggestionsPromise = null;
+let lastSuggestedTitles = [];
+let titleSuggestionsManualOpen = false;
 let currentRunResult = null;
 let currentClipSuggestions = [];
 let clipApprovalState = [];
@@ -159,6 +178,9 @@ function setVideoRenderCompletedUiState(completed) {
 
 function setProcessActionsVisibility() {
   processActionsSection.style.display = currentDiscoveryData ? "block" : "none";
+  suggestTitlesButton.style.display = currentDiscoveryData
+    ? "inline-block"
+    : "none";
   // Re-checking reads the written episode transcripts, which exist once generated.
   recheckTranscriptButton.style.display = isEpisodeGenerated
     ? "inline-block"
@@ -1834,6 +1856,53 @@ function renderClipCueEditor(container, suggestion, { cues, editable }) {
   container.appendChild(saveButton);
 }
 
+function isClipGenerationActiveForCurrentEpisode() {
+  return (
+    isGeneratingClips ||
+    Boolean(
+      activeClipEpisodeDir &&
+      (!currentEpisodeDir || activeClipEpisodeDir === currentEpisodeDir),
+    )
+  );
+}
+
+function setClipGenerationProgressUi(active, clip = null) {
+  if (!active) {
+    clipGenerationProgress.style.display = "none";
+    cancelClipsButton.style.display = "none";
+    return;
+  }
+
+  clipGenerationProgress.style.display = "block";
+  cancelClipsButton.style.display = "inline-block";
+  clipSuggestionsSection.style.display = "none";
+  bufferScheduleSection.style.display = "none";
+
+  const total = Number(clip?.total || 0);
+  const current = Number(clip?.current || 0);
+  const remaining = Number(clip?.remaining ?? Math.max(0, total - current));
+  const percent = Math.max(
+    0,
+    Math.min(100, Math.round(Number(clip?.percent || 0))),
+  );
+
+  if (clip?.status === "waiting") {
+    clipGenerationProgressText.textContent =
+      total > 0
+        ? `⏳ Clip generation waiting for MP4 render (${current}/${total} done, ${remaining} remaining)`
+        : "⏳ Clip generation waiting for MP4 render...";
+    clipGenerationProgressPercent.textContent = "0%";
+    clipGenerationProgressFill.style.width = "0%";
+  } else {
+    clipGenerationProgressText.textContent =
+      total > 0
+        ? `⏳ Generating clip videos... ${current}/${total} done (${remaining} remaining)`
+        : "⏳ Clip generation queued on server...";
+    clipGenerationProgressPercent.textContent = `${percent}%`;
+    clipGenerationProgressFill.style.width = `${percent}%`;
+  }
+}
+
 function renderClipSuggestions(suggestions) {
   // Re-rendering replaces the card nodes, which would orphan a playing preview's
   // Stop button.
@@ -1850,6 +1919,13 @@ function renderClipSuggestions(suggestions) {
   clipApprovalState = nextApprovalState;
   clipSuggestionsList.innerHTML = "";
   clipEditorDirtyChecks.clear();
+
+  // While clip videos are rendering, the progress panel owns the Clips tab; keep
+  // suggestions and curation buttons hidden without discarding the in-memory list.
+  if (isClipGenerationActiveForCurrentEpisode()) {
+    clipSuggestionsSection.style.display = "none";
+    return;
+  }
 
   // The cards stay on screen during an MP4 render - the server queues generation
   // behind the render ("waiting" state), so clips can be reviewed and queued instead
@@ -2171,6 +2247,7 @@ function scheduleClipCurationSave() {
           clipApprovals: clipApprovalState,
         }),
       });
+      renderPublishChecklist();
     } catch {
       // Next change retries.
     }
@@ -2238,19 +2315,29 @@ function isPlaceholderEpisodeTitle(title) {
   );
 }
 
-// Shown only while the title is still a placeholder: the AI mines the transcript for
-// candidates and the user picks - clicking one sets the title field, and the next
-// re-discovery hides the section because the title is no longer a placeholder.
-function maybeOfferTitleSuggestions(episodeTitle) {
-  if (!isPlaceholderEpisodeTitle(episodeTitle)) {
-    titleSuggestionsSection.style.display = "none";
-    return;
+// Auto-offered when the title is still a placeholder, and also callable on demand via
+// the Suggest Titles / Suggest Different Titles buttons when a title already exists.
+function requestTitleSuggestions({
+  refresh = false,
+  excludeTitles = [],
+} = {}) {
+  if (!currentDiscoveryData?.discoveryData) {
+    return null;
   }
 
+  const currentTitle =
+    form.elements.namedItem("episodeTitle")?.value || "";
+  titleSuggestionsNote.textContent = isPlaceholderEpisodeTitle(currentTitle)
+    ? "The episode title still looks like a placeholder — pick an AI suggestion below, or edit Title above."
+    : "Pick a replacement title below, or ask for a fresh batch.";
   titleSuggestionsSection.style.display = "block";
   if (titleSuggestionsPromise) {
-    return;
+    return titleSuggestionsPromise;
   }
+
+  moreTitleSuggestionsButton.style.display = "none";
+  suggestTitlesButton.disabled = true;
+  moreTitleSuggestionsButton.disabled = true;
 
   // The request can legitimately run for minutes (full transcript, plus quota
   // retries); a ticking clock is what separates "working" from "hung".
@@ -2270,28 +2357,63 @@ function maybeOfferTitleSuggestions(episodeTitle) {
         body: JSON.stringify({
           mp3Path: buildDiscoverPayload().mp3Path,
           discoveryData: currentDiscoveryData?.discoveryData,
+          refresh,
+          excludeTitles,
         }),
       });
       const body = await response.json();
       if (!response.ok || !body.success) {
         throw new Error(body.error || "Title suggestions request failed");
       }
-      renderTitleSuggestions(body.titles || []);
+      const titles = body.titles || [];
+      if (refresh) {
+        const seen = new Set(
+          lastSuggestedTitles.map((item) => item.title.toLowerCase()),
+        );
+        for (const item of titles) {
+          if (!seen.has(item.title.toLowerCase())) {
+            lastSuggestedTitles.push(item);
+            seen.add(item.title.toLowerCase());
+          }
+        }
+      } else {
+        lastSuggestedTitles = [...titles];
+      }
+      renderTitleSuggestions(titles);
     } catch (error) {
       // A failed fetch (quota, network) must be retryable on the spot, not only
       // when some future discovery pass happens to re-trigger the offer.
       titleSuggestionsPromise = null;
       renderTitleSuggestionsRetry(
         `Could not fetch title suggestions: ${error.message}`,
+        { refresh, excludeTitles },
       );
     } finally {
       clearInterval(ticker);
+      suggestTitlesButton.disabled = false;
+      moreTitleSuggestionsButton.disabled = false;
     }
   })();
+  return titleSuggestionsPromise;
 }
 
-function renderTitleSuggestionsRetry(message) {
+function maybeOfferTitleSuggestions(episodeTitle) {
+  if (!isPlaceholderEpisodeTitle(episodeTitle)) {
+    if (!titleSuggestionsManualOpen) {
+      titleSuggestionsSection.style.display = "none";
+    }
+    return;
+  }
+
+  requestTitleSuggestions();
+}
+
+function renderTitleSuggestionsRetry(
+  message,
+  retryOptions = { refresh: false, excludeTitles: [] },
+) {
   titleSuggestionsList.textContent = "";
+  moreTitleSuggestionsButton.style.display = "none";
   const note = document.createElement("span");
   note.textContent = message;
   const retry = document.createElement("button");
@@ -2299,9 +2421,7 @@ function renderTitleSuggestionsRetry(message) {
   retry.textContent = "Try Again";
   retry.style.marginLeft = "10px";
   retry.addEventListener("click", () => {
-    maybeOfferTitleSuggestions(
-      form.elements.namedItem("episodeTitle")?.value || "",
-    );
+    requestTitleSuggestions(retryOptions);
   });
   titleSuggestionsList.appendChild(note);
   titleSuggestionsList.appendChild(retry);
@@ -2332,6 +2452,7 @@ function renderTitleSuggestions(titles) {
       white-space: nowrap;
     `;
     pick.addEventListener("click", () => {
+      titleSuggestionsManualOpen = false;
       setInputValue("episodeTitle", candidate.title);
       addStatus(`✓ Episode title set to "${candidate.title}"`);
       scheduleReviewOverridesSave();
@@ -2348,7 +2469,45 @@ function renderTitleSuggestions(titles) {
 
     titleSuggestionsList.appendChild(row);
   });
+  moreTitleSuggestionsButton.style.display = "inline-block";
 }
+
+suggestTitlesButton.addEventListener("click", () => {
+  if (!currentDiscoveryData?.discoveryData) {
+    addStatus("Run discovery first.");
+    return;
+  }
+  titleSuggestionsManualOpen = true;
+  if (lastSuggestedTitles.length > 0 && !titleSuggestionsPromise) {
+    titleSuggestionsNote.textContent =
+      "Pick a replacement title below, or ask for a fresh batch.";
+    titleSuggestionsSection.style.display = "block";
+    renderTitleSuggestions(lastSuggestedTitles);
+    return;
+  }
+  requestTitleSuggestions();
+});
+
+moreTitleSuggestionsButton.addEventListener("click", () => {
+  if (!currentDiscoveryData?.discoveryData) {
+    addStatus("Run discovery first.");
+    return;
+  }
+  titleSuggestionsManualOpen = true;
+  titleSuggestionsPromise = null;
+  const currentTitle = String(
+    form.elements.namedItem("episodeTitle")?.value || "",
+  ).trim();
+  const excludeTitles = [
+    ...new Set([
+      ...(currentTitle && !isPlaceholderEpisodeTitle(currentTitle)
+        ? [currentTitle]
+        : []),
+      ...lastSuggestedTitles.map((item) => item.title),
+    ]),
+  ];
+  requestTitleSuggestions({ refresh: true, excludeTitles });
+});
 
 // Set by a main-topic edit: the description it cleared must be re-derived rather
 // than restored from the saved overrides on the next discovery.
@@ -2918,6 +3077,10 @@ async function pollClipGenerationStatus(episodeDir) {
           lineId,
           `⏳ Clip generation waiting for MP4 render... ${clip.current || 0}/${clip.total || 0} done (${clip.remaining || clip.total || 0} remaining)`,
         );
+        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
+          setClipGenerationProgressUi(true, clip);
+          publishClipsState.textContent = formatPublishClipsState(data).text;
+        }
         continue;
       }
 
@@ -2926,6 +3089,10 @@ async function pollClipGenerationStatus(episodeDir) {
           lineId,
           `⏳ Clip generation ${clip.percent || 0}% - ${clip.current || 0}/${clip.total || 0} done (${clip.remaining || 0} remaining)`,
         );
+        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
+          setClipGenerationProgressUi(true, clip);
+          publishClipsState.textContent = formatPublishClipsState(data).text;
+        }
         continue;
       }
 
@@ -2973,7 +3140,10 @@ async function pollClipGenerationStatus(episodeDir) {
   }
 }
 
-function startClipStatusPolling(episodeDir, { startMessage = "" } = {}) {
+function startClipStatusPolling(
+  episodeDir,
+  { startMessage = "", initialClip = null } = {},
+) {
   const normalizedEpisodeDir = String(episodeDir || "").trim();
   if (!normalizedEpisodeDir) {
     return Promise.resolve({ status: "pending" });
@@ -2987,8 +3157,10 @@ function startClipStatusPolling(episodeDir, { startMessage = "" } = {}) {
   }
 
   activeClipEpisodeDir = normalizedEpisodeDir;
-  cancelClipsButton.style.display = "inline-block";
   cancelClipsButton.disabled = false;
+  if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+    setClipGenerationProgressUi(true, initialClip);
+  }
   if (startMessage) {
     addStatus(startMessage);
   }
@@ -3003,9 +3175,13 @@ function startClipStatusPolling(episodeDir, { startMessage = "" } = {}) {
       }
       if (activeClipEpisodeDir === normalizedEpisodeDir) {
         activeClipEpisodeDir = null;
-        cancelClipsButton.style.display = "none";
       }
       isGeneratingClips = false;
+      if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+        setClipGenerationProgressUi(false);
+        renderClipSuggestions(currentClipSuggestions);
+        renderPublishChecklist();
+      }
     },
   );
 
@@ -3073,6 +3249,7 @@ function resumeClipStatusPollingFromDiscover(discovered) {
   startClipStatusPolling(episodeDir, {
     startMessage:
       "⏳ Reconnected to queued/in-progress clip generation from server status",
+    initialClip: clip,
   });
 }
 
@@ -3239,7 +3416,7 @@ function formatScheduledDue(dueAt) {
 
 async function renderBufferSchedulePanel() {
   const episodeDir = currentEpisodeDir;
-  if (!episodeDir) {
+  if (!episodeDir || isClipGenerationActiveForCurrentEpisode()) {
     bufferScheduleSection.style.display = "none";
     return;
   }
@@ -3657,6 +3834,72 @@ const publishClipsState = document.getElementById("publish-clips-state");
 // that generated drafts this session counts as ready too.
 let socialDraftsGeneratedThisSession = false;
 
+function formatPublishClipsState(data) {
+  const clipJob = data.jobs?.clipGeneration;
+  const rendered =
+    clipJob?.status === "completed" ? (clipJob.outputs || []).length : 0;
+  const schedule = data.clipSchedule || [];
+  if (schedule.length > 0) {
+    const lastDue = schedule
+      .map((entry) => entry.dueAt)
+      .sort()
+      .at(-1);
+    return {
+      text: `✓ ${rendered} rendered, ${schedule.length} scheduled on Buffer through ${formatScheduledDue(lastDue)}.`,
+      done: true,
+    };
+  }
+  if (rendered > 0) {
+    return {
+      text: `${rendered} rendered, none scheduled on Buffer yet.`,
+      done: false,
+    };
+  }
+  if (clipJob?.status === "waiting") {
+    return {
+      text: `⏳ Generating ${clipJob.total || 0} clip(s) - waiting for MP4 render (${clipJob.current || 0}/${clipJob.total || 0} done).`,
+      done: false,
+    };
+  }
+  if (clipJob?.status === "running") {
+    return {
+      text: `⏳ Generating clips: ${clipJob.percent || 0}% (${clipJob.current || 0}/${clipJob.total || 0} done).`,
+      done: false,
+    };
+  }
+  const suggestions = Array.isArray(data.clipSuggestions)
+    ? data.clipSuggestions
+    : [];
+  const approvals = Array.isArray(data.clipApprovals) ? data.clipApprovals : [];
+  const approvedCount = approvals.filter((value) => value === true).length;
+  const aiJob = data.jobs?.aiAnalysis;
+  const aiActive =
+    aiJob && (aiJob.status === "running" || aiJob.status === "waiting");
+  if (suggestions.length > 0) {
+    const base =
+      approvedCount > 0
+        ? `${suggestions.length} suggested (${approvedCount} approved) - ready to generate.`
+        : `${suggestions.length} suggested - approve clips on the Clips tab to render.`;
+    if (
+      clipJob?.status &&
+      ["cancelled", "failed", "interrupted"].includes(clipJob.status)
+    ) {
+      return {
+        text: `${base} (Last render ${clipJob.status} at ${clipJob.current || 0}/${clipJob.total || 0}.)`,
+        done: false,
+      };
+    }
+    return { text: base, done: false };
+  }
+  if (aiActive) {
+    return {
+      text: "⏳ AI analysis running - clip suggestions will appear soon.",
+      done: false,
+    };
+  }
+  return { text: "No clip suggestions yet.", done: false };
+}
+
 async function renderPublishChecklist() {
   // Every action that can change release state re-renders this checklist, so the
   // episode picker's status chips ride along instead of waiting for a reload.
@@ -3823,25 +4066,10 @@ async function renderPublishChecklist() {
   generateSocialPostsButton.style.display =
     generated && !socialPosted && !draftsReady ? "inline-block" : "none";
 
-  const clipJob = data.jobs?.clipGeneration;
-  const rendered =
-    clipJob?.status === "completed" ? (clipJob.outputs || []).length : 0;
+  const clipsSummary = formatPublishClipsState(data);
+  publishClipsState.textContent = clipsSummary.text;
+  markDone(publishClipsState, clipsSummary.done);
   const schedule = data.clipSchedule || [];
-  if (rendered === 0 && schedule.length === 0) {
-    publishClipsState.textContent = "No clip videos rendered yet.";
-    markDone(publishClipsState, false);
-  } else {
-    const lastDue = schedule
-      .map((entry) => entry.dueAt)
-      .sort()
-      .at(-1);
-    publishClipsState.textContent = `${schedule.length ? "✓ " : ""}${rendered} rendered, ${
-      schedule.length
-        ? `${schedule.length} scheduled on Buffer through ${formatScheduledDue(lastDue)}.`
-        : "none scheduled on Buffer yet."
-    }`;
-    markDone(publishClipsState, schedule.length > 0);
-  }
   // With the clips booked, there is nothing left to do over there.
   publishGotoClipsButton.className = schedule.length > 0 ? "secondary" : "";
 }
@@ -4277,7 +4505,10 @@ restartProcessButton.addEventListener("click", async () => {
   isEpisodeGenerated = false;
   currentMp3Upload = null;
   titleSuggestionsPromise = null;
+  lastSuggestedTitles = [];
+  titleSuggestionsManualOpen = false;
   titleSuggestionsSection.style.display = "none";
+  setClipGenerationProgressUi(false);
   setProcessActionsVisibility();
   renderTranscriptFixSection();
   persistActiveVideoEpisodeDir("");
@@ -4478,6 +4709,13 @@ async function executeClipGenerationRequest(request) {
   }
 
   isGeneratingClips = true;
+  setClipGenerationProgressUi(true, {
+    status: isVideoRenderInProgress ? "waiting" : "running",
+    total: suggestions.length,
+    current: 0,
+    remaining: suggestions.length,
+    percent: 0,
+  });
 
   try {
     const response = await fetch("/api/generate-clip-videos", {
@@ -4498,10 +4736,20 @@ async function executeClipGenerationRequest(request) {
 
     startClipStatusPolling(body.episodeDir, {
       startMessage: "⏳ Clip generation queued on server...",
+      initialClip: {
+        status: isVideoRenderInProgress ? "waiting" : "running",
+        total: suggestions.length,
+        current: 0,
+        remaining: suggestions.length,
+        percent: 0,
+      },
     });
+    renderPublishChecklist();
   } catch (error) {
     addStatus(`❌ Clip generation failed: ${error.message}`);
     isGeneratingClips = false;
+    setClipGenerationProgressUi(false);
+    renderClipSuggestions(currentClipSuggestions);
   }
 }
 
@@ -4985,6 +5233,7 @@ cancelClipsButton.addEventListener("click", async () => {
     }
     // The poller reports the actual "cancelled" state once the server has killed
     // ffmpeg and written it; this line just acknowledges the click immediately.
+    clipGenerationProgressText.textContent = "⏹ Cancelling clip generation...";
     addStatus("⏹ Cancelling clip generation...");
   } catch (error) {
     cancelClipsButton.disabled = false;
@@ -5261,7 +5510,6 @@ generateClipVideosButton.addEventListener("click", async () => {
 
   // Immediately hide the generate button to prevent duplicate requests.
   generateClipVideosButton.style.display = "none";
-  clearClipSuggestionReviewPanel();
 
   executeClipGenerationRequest(requestPayload);
 });
@@ -5437,6 +5685,11 @@ function loadEpisodeFromPicker(episode) {
   clearTimeout(socialEditsSaveTimer);
   currentDiscoveryData = null;
   descriptionRederivePending = false;
+  titleSuggestionsPromise = null;
+  lastSuggestedTitles = [];
+  titleSuggestionsManualOpen = false;
+  titleSuggestionsSection.style.display = "none";
+  setClipGenerationProgressUi(false);
   // The override fields on screen belong to the old episode too - cleared, so
   // discovery restores the new episode's own saved values instead.
   setInputValue("episodeTitle", "");

@@ -218,4 +218,101 @@ assert.ok(
   "bare suggestion card missing",
 );
 
+// Clip generation progress hides suggestions and shows progress panel + percent.
+const {
+  setClipGenerationProgressUi,
+  formatPublishClipsState,
+  maybeOfferTitleSuggestions,
+} = context;
+const clipSuggestionsSection = document.getElementById(
+  "clip-suggestions-section",
+);
+const clipProgressPanel = document.getElementById("clip-generation-progress");
+const clipProgressText = document.getElementById(
+  "clip-generation-progress-text",
+);
+const clipProgressPercent = document.getElementById(
+  "clip-generation-progress-percent",
+);
+const clipProgressFill = document.getElementById(
+  "clip-generation-progress-fill",
+);
+
+setClipGenerationProgressUi(true, {
+  status: "running",
+  total: 6,
+  current: 2,
+  remaining: 4,
+  percent: 33,
+});
+assert.equal(clipProgressPanel.style.display, "block");
+assert.equal(clipSuggestionsSection.style.display, "none");
+assert.equal(clipProgressPercent.textContent, "33%");
+assert.equal(clipProgressFill.style.width, "33%");
+assert.ok(clipProgressText.textContent.includes("2/6 done"));
+
+setClipGenerationProgressUi(false);
+assert.equal(clipProgressPanel.style.display, "none");
+
+// Release checklist clips status covers suggested, generating, rendered, and scheduled.
+assert.equal(formatPublishClipsState({}).text, "No clip suggestions yet.");
+assert.ok(
+  formatPublishClipsState({
+    jobs: { aiAnalysis: { status: "running" } },
+  }).text.includes("AI analysis running"),
+);
+assert.ok(
+  formatPublishClipsState({
+    clipSuggestions: [{ title: "A" }, { title: "B" }],
+    clipApprovals: [true, null],
+  }).text.includes("2 suggested (1 approved)"),
+);
+assert.ok(
+  formatPublishClipsState({
+    jobs: {
+      clipGeneration: {
+        status: "running",
+        total: 6,
+        current: 1,
+        percent: 18,
+      },
+    },
+  }).text.includes("Generating clips: 18% (1/6 done)"),
+);
+assert.ok(
+  formatPublishClipsState({
+    jobs: {
+      clipGeneration: {
+        status: "waiting",
+        total: 4,
+        current: 0,
+      },
+    },
+  }).text.includes("waiting for MP4 render"),
+);
+assert.equal(
+  formatPublishClipsState({
+    jobs: {
+      clipGeneration: { status: "completed", outputs: [{}, {}] },
+    },
+  }).text,
+  "2 rendered, none scheduled on Buffer yet.",
+);
+assert.equal(
+  formatPublishClipsState({
+    jobs: {
+      clipGeneration: { status: "completed", outputs: [{}] },
+    },
+    clipSchedule: [{ fileName: "a.mp4", dueAt: "2026-12-10T19:00:00.000Z" }],
+  }).done,
+  true,
+);
+
+// Non-placeholder title keeps suggestions hidden unless requested manually.
+const titleSuggestionsSection = document.getElementById(
+  "title-suggestions-section",
+);
+maybeOfferTitleSuggestions("Wholesome Snack");
+assert.equal(titleSuggestionsSection.style.display, "none");
+
 console.log("clip card test passed");

@@ -47,6 +47,15 @@
               <span class="field-name">Title</span>
               <span class="field-value"></span>
               <button type="button" class="field-edit" title="Edit">✎</button>
+              <button
+                type="button"
+                id="suggest-titles-button"
+                class="secondary field-action"
+                style="display: none"
+                title="Ask the AI for title suggestions from the transcript"
+              >
+                Suggest Titles
+              </button>
               <input name="episodeTitle" placeholder="Custom episode title" />
             </div>
             <div class="field-row">
@@ -135,11 +144,23 @@
 
         <section id="title-suggestions-section" style="display: none">
           <h2>Title Suggestions</h2>
-          <div style="color: #94a3b8; margin: 10px 0">
+          <div
+            id="title-suggestions-note"
+            style="color: #94a3b8; margin: 10px 0"
+          >
             The episode title still looks like a placeholder — pick an AI
-            suggestion below, or set your own in Overrides.
+            suggestion below, or edit Title above.
           </div>
           <div id="title-suggestions-list"></div>
+          <button
+            type="button"
+            id="more-title-suggestions-button"
+            class="secondary"
+            style="display: none; margin-top: 8px"
+            title="Ask the AI for a fresh batch of title candidates"
+          >
+            Suggest Different Titles
+          </button>
         </section>
 
         <section id="transcript-review-section" style="display: none">
@@ -182,14 +203,40 @@
           Suggestions appear once an episode has been discovered and analysed.
         </p>
 
-        <button
-          type="button"
-          id="cancel-clips-button"
-          class="danger"
+        <div
+          id="clip-generation-progress"
+          class="clip-progress-panel"
           style="display: none"
         >
-          Cancel Clip Generation
-        </button>
+          <div class="clip-progress-header">
+            <strong id="clip-generation-progress-text">
+              ⏳ Clip generation queued...
+            </strong>
+            <span
+              id="clip-generation-progress-percent"
+              class="clip-progress-percent"
+            >
+              0%
+            </span>
+          </div>
+          <div class="progress-track">
+            <div
+              id="clip-generation-progress-fill"
+              class="progress-fill"
+              style="width: 0%"
+            ></div>
+          </div>
+          <div style="margin-top: 12px">
+            <button
+              type="button"
+              id="cancel-clips-button"
+              class="danger"
+              style="display: none"
+            >
+              Cancel Clip Generation
+            </button>
+          </div>
+        </div>
 
         <section id="clip-suggestions-section" style="display: none">
           <details>

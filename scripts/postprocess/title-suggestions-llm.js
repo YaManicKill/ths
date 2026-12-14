@@ -54,14 +54,30 @@ const SYSTEM_PROMPT = [
 async function suggestTitlesLlm({
   transcriptMdText,
   llm,
+  excludeTitles = [],
   complete = completeJson,
 }) {
-  const prompt = [
+  const excluded = [
+    ...new Set(
+      (Array.isArray(excludeTitles) ? excludeTitles : [])
+        .map((title) => String(title || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  const promptParts = [
     "Full episode transcript:",
     "---",
     transcriptMdText,
     "---",
-  ].join("\n");
+  ];
+  if (excluded.length > 0) {
+    promptParts.push(
+      "",
+      "Do NOT repeat or closely paraphrase any of these already-seen titles:",
+      ...excluded.map((title) => `- ${title}`),
+    );
+  }
+  const prompt = promptParts.join("\n");
 
   // A whole episode in one request takes the model well past the default timeout.
   const result = await complete({
@@ -73,18 +89,30 @@ async function suggestTitlesLlm({
     timeoutMs: 300_000,
   });
 
+  const excludedLower = new Set(excluded.map((title) => title.toLowerCase()));
   const titles = (Array.isArray(result?.titles) ? result.titles : [])
     .map((candidate) => ({
       title: String(candidate?.title || "").trim(),
       reason: String(candidate?.reason || "").trim(),
     }))
-    .filter((candidate) => candidate.title)
+    .filter(
+      (candidate) =>
+        candidate.title && !excludedLower.has(candidate.title.toLowerCase()),
+    )
     .slice(0, MAX_TITLE_SUGGESTIONS);
 
   return { titles };
 }
 
-async function suggestTitlesLlmCached({ cacheDir, ...options }) {
+async function suggestTitlesLlmCached({
+  cacheDir,
+  refresh = false,
+  excludeTitles = [],
+  ...options
+}) {
+  const excluded = Array.isArray(excludeTitles)
+    ? excludeTitles.map((title) => String(title || "").trim()).filter(Boolean)
+    : [];
   const md = String(options.transcriptMdText || "");
   const cacheKey = crypto
     .createHash("sha1")
@@ -94,17 +122,18 @@ async function suggestTitlesLlmCached({ cacheDir, ...options }) {
     .digest("hex");
   const cachePath = cacheDir ? path.join(cacheDir, `${cacheKey}.json`) : null;
 
-  if (cachePath && fileExists(cachePath)) {
+  if (!refresh && excluded.length === 0 && cachePath && fileExists(cachePath)) {
     const cached = readJson(cachePath, false);
     if (cached) {
       return { ...cached, fromCache: true };
     }
   }
 
-  const result = await suggestTitlesLlm(options);
+  const result = await suggestTitlesLlm({ ...options, excludeTitles: excluded });
   // An empty list is a failure to produce, not an answer worth remembering: caching
-  // it would make the UI's Try Again serve the same nothing forever.
-  if (cachePath && result.titles.length > 0) {
+  // it would make the UI's Try Again serve the same nothing forever. Requests with
+  // exclusions are incremental batches and leave the base cache intact.
+  if (cachePath && excluded.length === 0 && result.titles.length > 0) {
     writeJson(cachePath, result);
   }
   return { ...result, fromCache: false };
