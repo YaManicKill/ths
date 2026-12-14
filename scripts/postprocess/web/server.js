@@ -3279,6 +3279,10 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
           ),
           transcriptMdText: mdText,
           llm,
+          refresh: Boolean(payload.refresh),
+          excludeTitles: Array.isArray(payload.excludeTitles)
+            ? payload.excludeTitles
+            : [],
         });
         sendJson(res, 200, { success: true, titles: result.titles });
       } catch (error) {

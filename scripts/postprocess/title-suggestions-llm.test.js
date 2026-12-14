@@ -70,6 +70,30 @@ async function main() {
   });
   assert.equal(calls, 2, "edited transcript must re-run");
 
+  // Replacement request: refresh + excludeTitles bypasses cache and filters duplicates.
+  const refreshed = await suggestTitlesLlmCached({
+    cacheDir,
+    transcriptMdText,
+    llm: LLM,
+    refresh: true,
+    excludeTitles: ["A Title"],
+    complete: async ({ prompt }) => {
+      calls += 1;
+      assert.ok(prompt.includes("A Title"), "excluded title missing from prompt");
+      return {
+        titles: [
+          { title: "a title", reason: "duplicate case-insensitive" },
+          { title: "Fresh Title", reason: "new candidate" },
+        ],
+      };
+    },
+  });
+  assert.equal(calls, 3);
+  assert.equal(refreshed.fromCache, false);
+  assert.deepEqual(refreshed.titles, [
+    { title: "Fresh Title", reason: "new candidate" },
+  ]);
+
   fs.rmSync(cacheDir, { recursive: true, force: true });
   console.log("title-suggestions-llm test passed");
 }
