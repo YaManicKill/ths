@@ -1,0 +1,93 @@
+{
+  "version": "1.2.0",
+  "chapters": [
+    {
+      "startTime": 0,
+      "title": "Theme Tune"
+    },
+    {
+      "startTime": 30.224,
+      "title": "Intro"
+    },
+    {
+      "startTime": 94.066,
+      "title": "What Have We Been Up To"
+    },
+    {
+      "startTime": 880.988,
+      "title": "Game News"
+    },
+    {
+      "startTime": 887.535,
+      "title": "Outcity",
+      "toc": false
+    },
+    {
+      "startTime": 1052.562,
+      "title": "Outlanders VR",
+      "toc": false
+    },
+    {
+      "startTime": 1088.635,
+      "title": "Story Of Seasons: Your Wonderful Life",
+      "toc": false
+    },
+    {
+      "startTime": 1135.982,
+      "title": "Disney Dreamlight Valley",
+      "toc": false
+    },
+    {
+      "startTime": 1266.045,
+      "title": "Travellers Rest",
+      "toc": false
+    },
+    {
+      "startTime": 1511.663,
+      "title": "New Games"
+    },
+    {
+      "startTime": 1515.012,
+      "title": "Unharvest",
+      "toc": false
+    },
+    {
+      "startTime": 1683.122,
+      "title": "Critter Isles",
+      "toc": false
+    },
+    {
+      "startTime": 1812.366,
+      "title": "Farmbotic",
+      "toc": false
+    },
+    {
+      "startTime": 1968.782,
+      "title": "Wish Upon A Llama",
+      "toc": false
+    },
+    {
+      "startTime": 2080.986,
+      "title": "Nickelodeon Cozy Adventures",
+      "toc": false
+    },
+    {
+      "startTime": 2808.298,
+      "title": "Pokopia: Dazzling Decorations"
+    },
+    {
+      "startTime": 2887.525,
+      "title": "Free Update",
+      "toc": false
+    },
+    {
+      "startTime": 3348.912,
+      "title": "Pokopia: Dazzling Decorations",
+      "toc": false
+    },
+    {
+      "startTime": 4200.208,
+      "title": "Outro"
+    }
+  ]
+}
