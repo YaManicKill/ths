@@ -10,14 +10,21 @@ for (const id of [
   "clips-tab-status-title",
   "clips-tab-status-detail",
   "buffer-schedule-summary",
+  "episode-picker-notice",
 ]) {
   assert.match(clipsMarkup, new RegExp(`id="${id}"`), `${id} must exist in the UI`);
 }
 
 // app.js is a plain browser script, so load it into a stubbed DOM and reach in at the
 // status-log helpers. Enough of the environment is faked for the top-level code to run.
-function loadApp({ initialTab = null, fetchImpl, formValues = {} } = {}) {
+function loadApp({
+  initialTab = null,
+  fetchImpl,
+  formValues = {},
+  storageEntries = {},
+} = {}) {
   const source = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
+  const formInputs = new Map();
 
   function makeElement() {
     const element = {
@@ -41,12 +48,37 @@ function loadApp({ initialTab = null, fetchImpl, formValues = {} } = {}) {
       },
       remove() {},
       click() {},
-      elements: { namedItem: () => null },
+      elements: {
+        namedItem(name) {
+          if (!Object.hasOwn(formValues, name)) {
+            return null;
+          }
+          if (!formInputs.has(name)) {
+            const input = makeElement();
+            input.name = name;
+            input.value = formValues[name];
+            formInputs.set(name, input);
+          }
+          return formInputs.get(name);
+        },
+      },
     };
+    Object.defineProperty(element, "innerHTML", {
+      get() {
+        return this._innerHTML || "";
+      },
+      set(value) {
+        this._innerHTML = value;
+        if (value === "") {
+          this.children = [];
+        }
+      },
+    });
     return element;
   }
 
   const elements = new Map();
+  const storage = new Map(Object.entries(storageEntries));
   const document = {
     getElementById(id) {
       if (!elements.has(id)) {
@@ -68,9 +100,11 @@ function loadApp({ initialTab = null, fetchImpl, formValues = {} } = {}) {
     },
     localStorage: {
       getItem: (key) =>
-        key === "ths-postprocess-active-tab" ? initialTab : null,
-      setItem() {},
-      removeItem() {},
+        key === "ths-postprocess-active-tab"
+          ? initialTab
+          : (storage.get(key) ?? null),
+      setItem: (key, value) => storage.set(key, String(value)),
+      removeItem: (key) => storage.delete(key),
     },
     navigator: {},
     // Any network call would be a bug in this test: nothing here should reach the server.
@@ -99,7 +133,12 @@ function loadApp({ initialTab = null, fetchImpl, formValues = {} } = {}) {
   vm.createContext(context);
   vm.runInContext(source, context);
 
-  return { context, resultBox: document.getElementById("result"), document };
+  return {
+    context,
+    resultBox: document.getElementById("result"),
+    document,
+    storage,
+  };
 }
 
 const { context, resultBox, document } = loadApp();
@@ -539,5 +578,173 @@ testSocialTabRefreshOnStartup()
   .then(() => console.log("social tab refresh tests passed"))
   .catch((error) => {
     console.error("social tab refresh tests failed:", error);
+    process.exitCode = 1;
+  });
+
+async function testNotionEpisodePickerShowsFallbackAndFetchErrors() {
+  let listRequests = 0;
+  const episode = {
+    code: "13-03",
+    name: "Upcoming without a folder",
+    releaseDate: "2026-12-23",
+    folderExists: false,
+    mp3Path: null,
+    transcriptMdPath: null,
+    transcriptVttPath: null,
+    status: { kind: "ready", label: "Not prepped" },
+  };
+  const { context, document } = loadApp({
+    fetchImpl: async (url) => {
+      if (url !== "/api/episode-list") {
+        throw new Error("not used");
+      }
+      listRequests += 1;
+      if (listRequests === 1) {
+        return {
+          ok: true,
+          json: async () => ({ success: true, episodes: [] }),
+        };
+      }
+      if (listRequests === 2) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            source: "drive",
+            warning: "Notion is unavailable; showing local folders only.",
+            episodes: [episode],
+          }),
+        };
+      }
+      return {
+        ok: false,
+        json: async () => ({
+          success: false,
+          error: "Notion integration is not authorized.",
+        }),
+      };
+    },
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  await context.refreshEpisodePicker();
+
+  const notice = document.getElementById("episode-picker-notice");
+  assert.equal(notice.textContent, "Notion is unavailable; showing local folders only.");
+  assert.equal(notice.className, "episode-picker-notice warning");
+
+  const pickerList = document.getElementById("episode-picker-list");
+  assert.equal(pickerList.children.length, 1);
+  const row = pickerList.children[0];
+  assert.ok(collectText(row).includes("Upcoming without a folder"));
+  assert.ok(collectText(row).includes("Not prepped"));
+  assert.ok(!row.className.includes("loadable"));
+  assert.equal(row.title, "No local Drive folder exists for this episode yet");
+
+  await context.refreshEpisodePicker();
+  assert.match(notice.textContent, /Notion integration is not authorized/);
+  assert.equal(notice.className, "episode-picker-notice error");
+  assert.equal(pickerList.children.length, 1, "failed refresh should retain visible data");
+}
+
+testNotionEpisodePickerShowsFallbackAndFetchErrors()
+  .then(() => console.log("episode picker notice tests passed"))
+  .catch((error) => {
+    console.error("episode picker notice tests failed:", error);
+    process.exitCode = 1;
+  });
+
+async function testEpisodePickerUsesCacheAndShowsCurrentDuringRefresh() {
+  const cacheKey = "ths-postprocess-episode-list-v1";
+  const cachedEpisode = {
+    code: "13-03",
+    name: "Cached episode",
+    releaseDate: "2026-12-23",
+    folderExists: true,
+    mp3Path: "/drive/ths-13-03.mp3",
+    transcriptMdPath: "/drive/transcript.md",
+    transcriptVttPath: "/drive/transcript.vtt",
+    status: { kind: "ready", label: "Not started" },
+  };
+  let resolveNotionResponse;
+  const notionResponse = new Promise((resolve) => {
+    resolveNotionResponse = resolve;
+  });
+  let episodeListRequests = 0;
+  const { context, document, storage } = loadApp({
+    storageEntries: {
+      [cacheKey]: JSON.stringify([cachedEpisode]),
+    },
+    formValues: {
+      mp3Path: cachedEpisode.mp3Path,
+      transcriptMdPath: cachedEpisode.transcriptMdPath,
+      transcriptVttPath: cachedEpisode.transcriptVttPath,
+      episodeTitle: "Current selected episode",
+    },
+    fetchImpl: (url) => {
+      if (url !== "/api/episode-list") {
+        return Promise.reject(new Error("not used"));
+      }
+      episodeListRequests += 1;
+      return episodeListRequests === 1
+        ? notionResponse
+        : Promise.resolve({
+            ok: true,
+            json: async () => ({
+              success: true,
+              source: "drive",
+              warning: "Notion is unavailable.",
+              episodes: [],
+            }),
+          });
+    },
+  });
+
+  const pickerList = document.getElementById("episode-picker-list");
+  assert.equal(pickerList.children.length, 1);
+  assert.ok(collectText(pickerList.children[0]).includes("Cached episode"));
+  assert.ok(pickerList.children[0].className.includes("current"));
+
+  const refreshedEpisode = { ...cachedEpisode, name: "Fresh Notion episode" };
+  resolveNotionResponse({
+    ok: true,
+    json: async () => ({
+      success: true,
+      source: "notion",
+      episodes: [refreshedEpisode],
+    }),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(collectText(pickerList.children[0]).includes("Fresh Notion episode"));
+  assert.equal(
+    JSON.parse(storage.get(cacheKey))[0].name,
+    "Fresh Notion episode",
+  );
+
+  await context.refreshEpisodePicker();
+  assert.ok(
+    collectText(pickerList.children[0]).includes("Fresh Notion episode"),
+    "a Drive-only fallback should not replace a cached Notion list",
+  );
+
+  const noCacheApp = loadApp({
+    formValues: {
+      mp3Path: "/drive/ths-13-04.mp3",
+      transcriptMdPath: "/drive/transcript.md",
+      transcriptVttPath: "/drive/transcript.vtt",
+      episodeTitle: "Default current episode",
+    },
+    fetchImpl: () => new Promise(() => {}),
+  });
+  const currentList = noCacheApp.document.getElementById("episode-picker-list");
+  assert.equal(currentList.children.length, 1);
+  assert.ok(collectText(currentList.children[0]).includes("Default current episode"));
+  assert.ok(currentList.children[0].className.includes("current"));
+}
+
+testEpisodePickerUsesCacheAndShowsCurrentDuringRefresh()
+  .then(() => console.log("episode picker cache tests passed"))
+  .catch((error) => {
+    console.error("episode picker cache tests failed:", error);
     process.exitCode = 1;
   });

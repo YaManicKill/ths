@@ -42,17 +42,22 @@ episode title, burned-in subtitles and a progress bar.
 
 ## The UI
 
-- **Episode picker**: every episode with a `SS-EE - Name` folder under the episodes
-  root is listed at the top, collapsed to the current episode's row until clicked -
-  past ones as Done (meaning fully released: MP3 public, YouTube live, Social Posts
-  pressed, clips scheduled - a recent release missing a step shows "Live - missing:
-  ..." instead), generated ones with their progress,
-  future ones as Not started (or what's missing when the exported files aren't there
-  yet). Clicking a row loads that episode, so a future episode (a GOTY recorded
-  weeks early, say) can be fully post-processed ahead of time without the CLI's
-  `--episode-number` flag. Loading an episode also checks out its branch when that
-  is safe: the tree is clean and the branch carries unmerged work. An episode's publish date is inferred from its slot in
-  the weekly sequence, so a future episode gets its own Wednesday, not this week's.
+- **Episode picker**: Planned THS episodes from Notion are listed with local Drive
+  and repository state. It shows the most recently released episode, today's and
+  upcoming episodes, and undated records at the end; older released episodes are
+  omitted. Past episodes show Done (meaning fully released: MP3 public, YouTube live,
+  Social Posts pressed, clips scheduled - a recent release missing a step shows
+  "Live - missing: ..." instead). Generated and in-progress episodes show their
+  progress; episodes without a local folder show "Not prepped", and folders without
+  source files show what's missing. Rows become loadable once the MP3 and both
+  transcripts exist. If Notion is not configured or temporarily unavailable, the
+  picker visibly falls back to local Drive folders only; authentication and schema
+  errors are shown rather than hidden. Loading a ready episode also checks out its
+  branch when that is safe: the tree is clean and the branch carries unmerged work.
+  The browser renders its cached Notion list immediately and refreshes it in the
+  background; when there is no cache, the preselected current episode is shown while
+  Notion loads. An episode's publish date is inferred from its slot in the weekly
+  sequence, so a future episode gets its own Wednesday, not this week's.
 - **Title Suggestions**: when the episode title is still a "THS XX-YY" placeholder,
   the AI mines the transcript for candidates in the show's style; clicking one sets
   the title.
@@ -144,6 +149,9 @@ on the site:
 Main config is `postprocess.config.json` at the repo root; every key is optional, with
 defaults in `config.js`.
 
+The pre-recording and Notion integration work is tracked in
+[PRE-RECORD-NOTION-PLAN.md](PRE-RECORD-NOTION-PLAN.md).
+
 | Key                  | Default                       | What it does                                                                                                                                                              |
 | -------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `episodesRoot`       | `~/Google Drive/.../Episodes` | Where source assets are searched for (MP3, transcripts). `~` is expanded. Searched up to 4 directories deep.                                                              |
@@ -160,12 +168,17 @@ defaults in `config.js`.
 | `spaces.bucket`      | `ymk`                         | DigitalOcean Space the MP3 uploads to; `spaces.region` (default `nyc3`) picks the endpoint.                                                                               |
 | `spaces.accessKeyId` | unset                         | Spaces credentials, with `spaces.secretAccessKey`. **Local config only** — see below.                                                                                     |
 | `buffer.apiKey`      | unset                         | Buffer API key (create one at publish.buffer.com/settings/api) for scheduling clip posts. **Local config only.** `BUFFER_API_KEY` in the environment works as a fallback. |
+| `notion.episodesDatabaseId` | unset                 | Notion Episodes database used by the pre-record picker.                                                                                                                   |
+| `notion.apiKey`      | unset                         | Read-only Notion integration token. **Local config only.** `NOTION_TOKEN` or `CLAUDE_NOTION_KEY` in the environment works as a fallback.                                  |
 
 Secrets go in `postprocess.config.local.json` (gitignored — the main config is committed
 to a public repo). It is deep-merged over the main config:
 
 ```json
-{ "llm": { "apiKey": "your-gemini-key" } }
+{
+  "llm": { "apiKey": "your-gemini-key" },
+  "notion": { "apiKey": "your-notion-integration-token" }
+}
 ```
 
 `GEMINI_API_KEY` in the environment works as a fallback; with no key set, the AI

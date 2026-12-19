@@ -125,3 +125,22 @@ assert.throws(
   () => loadPostprocessConfig(rootWith({ hostNames: ["Al", ""] })),
   (error) => error.message.includes('"hostNames"'),
 );
+
+const notionRoot = rootWith({
+  notion: { episodesDatabaseId: "episodes-db" },
+});
+fs.writeFileSync(
+  path.join(notionRoot, "postprocess.config.local.json"),
+  JSON.stringify({ notion: { apiKey: "notion-test-key" } }),
+);
+const notionConfig = loadPostprocessConfig(notionRoot).notion;
+assert.equal(notionConfig.episodesDatabaseId, "episodes-db");
+assert.equal(notionConfig.apiKey, "notion-test-key");
+assert.throws(
+  () => loadPostprocessConfig(rootWith({ notion: { episodesDatabaseId: "" } })),
+  (error) => error.message.includes('"notion.episodesDatabaseId"'),
+);
+assert.throws(
+  () => loadPostprocessConfig(rootWith({ notion: { apiKey: 123 } })),
+  (error) => error.message.includes('"notion.apiKey"'),
+);

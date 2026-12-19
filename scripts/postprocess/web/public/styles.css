@@ -165,6 +165,23 @@ section {
   margin-top: 1rem;
 }
 
+.episode-picker-notice {
+  margin: 0.75rem 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.9em;
+}
+
+.episode-picker-notice.warning {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.episode-picker-notice.error {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+}
+
 #episode-picker summary {
   list-style: none;
   display: flex;

@@ -2664,6 +2664,7 @@ async function runDiscovery() {
     setInputValue("publishDate", result.discovered.dateString || "");
     setInputValue("episodeTitle", result.discovered.episodeTitle || "");
     setInputValue("mainTopic", result.discovered.mainTopic || "");
+    renderEpisodePicker();
 
     renderProfanityStatus(
       result.discovered?.transcriptChecks,
@@ -5626,36 +5627,90 @@ pollServerLog();
 setInterval(pollServerLog, 4000);
 
 // ---------- Episode picker ----------
-// Every episode with a "SS-EE - Name" source folder in the episodes root, clickable
-// to load. The list is navigation sugar on top of the path fields: picking a row
-// fills them and re-discovers, exactly as typing the paths would.
+// Planned Notion episodes, enriched with local source folders. Rows with all required
+// source files are clickable to load through the existing discovery flow.
 const episodePickerSection = document.getElementById("episode-picker");
 const episodePickerSummary = document.getElementById(
   "episode-picker-summary",
 );
 const episodePickerList = document.getElementById("episode-picker-list");
+const episodePickerNotice = document.getElementById("episode-picker-notice");
 
+const EPISODE_PICKER_CACHE_KEY = "ths-postprocess-episode-list-v1";
 let episodePickerEpisodes = [];
 // The picker presents itself once when the app opens with nothing loaded - but
 // only once, so a deliberate collapse isn't fought by later refreshes.
 let episodePickerAutoOpened = false;
 
+function readCachedEpisodePicker() {
+  try {
+    const episodes = JSON.parse(
+      localStorage.getItem(EPISODE_PICKER_CACHE_KEY) || "null",
+    );
+    if (!Array.isArray(episodes)) {
+      return [];
+    }
+    return episodes.filter(
+      (episode) =>
+        episode &&
+        typeof episode.code === "string" &&
+        typeof episode.name === "string" &&
+        typeof episode.status?.label === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function cacheEpisodePicker(episodes) {
+  try {
+    localStorage.setItem(EPISODE_PICKER_CACHE_KEY, JSON.stringify(episodes));
+  } catch {
+    // The cache is a convenience; the live list remains authoritative.
+  }
+}
+
 async function refreshEpisodePicker() {
+  let body;
   try {
     const response = await fetch("/api/episode-list");
-    const body = await response.json();
+    body = await response.json();
     if (!response.ok || !body.success) {
       throw new Error(body.error || "Episode list failed");
     }
-    episodePickerEpisodes = body.episodes || [];
-  } catch {
-    return; // A failed scan never blocks the form - the paths still work by hand.
+    if (!Array.isArray(body.episodes)) {
+      throw new Error("Episode list returned an invalid response");
+    }
+    if (body.source !== "drive" || !episodePickerEpisodes.length) {
+      episodePickerEpisodes = body.episodes;
+    }
+    if (body.source === "notion") {
+      cacheEpisodePicker(body.episodes);
+    }
+  } catch (error) {
+    episodePickerNotice.textContent = `Episode list refresh failed: ${error.message}`;
+    episodePickerNotice.className = "episode-picker-notice error";
+    episodePickerNotice.hidden = false;
+    renderEpisodePicker();
+    return;
   }
+  episodePickerNotice.textContent = body.warning || "";
+  episodePickerNotice.className = "episode-picker-notice warning";
+  episodePickerNotice.hidden = !body.warning;
   renderEpisodePicker();
 }
 
 function formatPickerDate(value) {
-  const date = new Date(String(value || ""));
+  const text = String(value || "");
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const date = dateOnly
+    ? new Date(
+        Number(dateOnly[1]),
+        Number(dateOnly[2]) - 1,
+        Number(dateOnly[3]),
+        12,
+      )
+    : new Date(text);
   if (Number.isNaN(date.getTime())) {
     return "";
   }
@@ -5695,9 +5750,15 @@ function renderEpisodePicker() {
   const currentMp3 = String(
     form.elements.namedItem("mp3Path")?.value || "",
   ).trim();
-  const currentEpisode = episodePickerEpisodes.find(
+  const cachedCurrentEpisode = episodePickerEpisodes.find(
     (episode) => episode.mp3Path && episode.mp3Path === currentMp3,
   );
+  const currentEpisode =
+    cachedCurrentEpisode || getCurrentEpisodePickerFallback();
+  const displayEpisodes =
+    episodePickerEpisodes.length || !currentEpisode
+      ? episodePickerEpisodes
+      : [currentEpisode];
 
   // Collapsed, the summary is just the current episode's row. Expanded, that row
   // also sits highlighted in the list, so repeating it in the summary reads as a
@@ -5715,18 +5776,18 @@ function renderEpisodePicker() {
 
   const closedContent = document.createElement("span");
   closedContent.className = "episode-pick-summary-current";
-  if (currentEpisode) {
+  if (currentEpisode && displayEpisodes.includes(currentEpisode)) {
     appendEpisodeRowContent(closedContent, currentEpisode);
   } else {
     const label = document.createElement("span");
     label.className = "episode-pick-name";
-    label.textContent = `Episodes (${episodePickerEpisodes.length})`;
+    label.textContent = `Episodes (${displayEpisodes.length})`;
     closedContent.appendChild(label);
   }
   episodePickerSummary.appendChild(closedContent);
 
   episodePickerList.innerHTML = "";
-  for (const episode of episodePickerEpisodes) {
+  for (const episode of displayEpisodes) {
     const loadable = Boolean(
       episode.mp3Path && episode.transcriptMdPath && episode.transcriptVttPath,
     );
@@ -5740,19 +5801,52 @@ function renderEpisodePicker() {
       row.title = `Load ${episode.code} - ${episode.name}`;
       row.addEventListener("click", () => loadEpisodeFromPicker(episode));
     } else if (!loadable) {
-      row.title = "Required source files are missing from the episode folder";
+      row.title = episode.folderExists
+        ? "Required source files are missing from the episode folder"
+        : "No local Drive folder exists for this episode yet";
     }
 
     episodePickerList.appendChild(row);
   }
-  episodePickerSection.style.display = episodePickerEpisodes.length
+  episodePickerSection.style.display = displayEpisodes.length
     ? "block"
     : "none";
 
-  if (!currentMp3 && episodePickerEpisodes.length && !episodePickerAutoOpened) {
+  if (!currentMp3 && displayEpisodes.length && !episodePickerAutoOpened) {
     episodePickerAutoOpened = true;
     episodePickerSection.open = true;
   }
+}
+
+function getCurrentEpisodePickerFallback() {
+  const mp3Path = String(
+    form.elements.namedItem("mp3Path")?.value || "",
+  ).trim();
+  const match = /ths-(\d{2})-(\d{2})\.mp3$/i.exec(mp3Path);
+  if (!match) {
+    return null;
+  }
+
+  const season = match[1];
+  const episode = match[2];
+  return {
+    code: `${season}-${episode}`,
+    name:
+      String(form.elements.namedItem("episodeTitle")?.value || "").trim() ||
+      `Current episode ${season}-${episode}`,
+    releaseDate:
+      String(form.elements.namedItem("publishDate")?.value || "").trim() ||
+      null,
+    status: { kind: "ready", label: "Current episode" },
+    folderExists: true,
+    mp3Path,
+    transcriptMdPath:
+      String(form.elements.namedItem("transcriptMdPath")?.value || "").trim() ||
+      null,
+    transcriptVttPath:
+      String(form.elements.namedItem("transcriptVttPath")?.value || "").trim() ||
+      null,
+  };
 }
 
 function loadEpisodeFromPicker(episode) {
@@ -5790,6 +5884,8 @@ window.addEventListener("focus", () => {
 });
 
 prefillFromQuery();
+episodePickerEpisodes = readCachedEpisodePicker();
+renderEpisodePicker();
 refreshEpisodePicker();
 runDiscovery().finally(() => {
   resumeVideoStatusPollingIfNeeded();
