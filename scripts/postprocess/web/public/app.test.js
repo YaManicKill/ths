@@ -16,7 +16,7 @@ for (const id of [
 
 // app.js is a plain browser script, so load it into a stubbed DOM and reach in at the
 // status-log helpers. Enough of the environment is faked for the top-level code to run.
-function loadApp() {
+function loadApp({ initialTab = null, fetchImpl, formValues = {} } = {}) {
   const source = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
 
   function makeElement() {
@@ -32,6 +32,9 @@ function loadApp() {
       type: "text",
       addEventListener() {},
       removeEventListener() {},
+      querySelector() {
+        return null;
+      },
       appendChild(child) {
         this.children.push(child);
         return child;
@@ -64,19 +67,23 @@ function loadApp() {
       confirm: () => false,
     },
     localStorage: {
-      getItem: () => null,
+      getItem: (key) =>
+        key === "ths-postprocess-active-tab" ? initialTab : null,
       setItem() {},
       removeItem() {},
     },
     navigator: {},
     // Any network call would be a bug in this test: nothing here should reach the server.
-    fetch: () =>
-      Promise.reject(new Error("fetch is not stubbed for this test")),
+    fetch:
+      fetchImpl ||
+      (() => Promise.reject(new Error("fetch is not stubbed for this test"))),
     FormData: class {
-      get() {
-        return "";
+      get(name) {
+        return formValues[name] || "";
       }
     },
+    TextDecoder,
+    TextEncoder,
     URLSearchParams,
     FileReader: class {},
     setTimeout,
@@ -383,3 +390,154 @@ assert.ok(clipsTabStatusTitle.textContent.includes("All 2 clips scheduled"));
 assert.ok(bufferScheduleSummary.textContent.includes("✓ 2/2 scheduled"));
 
 console.log("clip card test passed");
+
+async function testSocialTabRefreshOnStartup() {
+  let draftsCached = false;
+  let analysisComplete = false;
+  const socialRequests = [];
+  const discoveryEvent = {
+    type: "result",
+    success: true,
+    discoveryData: {},
+    discovered: {
+      episodeDir: "/episode",
+      episodeTitle: "Dazzling Decorations",
+      phase: "generated",
+      jobs: {
+        aiAnalysis: { status: "interrupted" },
+        mp4Render: { status: "completed" },
+      },
+      existingClipSuggestions: [],
+      existingShownotesLinks: [],
+      shownotesLinkSeeds: [],
+    },
+  };
+  const discoveryBytes = new TextEncoder().encode(
+    `${JSON.stringify(discoveryEvent)}\n`,
+  );
+  const { context, document: startupDocument, resultBox: startupStatus } =
+    loadApp({
+      initialTab: "social",
+      formValues: {
+        mp3Path: "/episode/audio.mp3",
+        transcriptMdPath: "/episode/transcript.md",
+        transcriptVttPath: "/episode/transcript.vtt",
+      },
+      fetchImpl: async (url, options = {}) => {
+        if (url === "/api/discover") {
+          let sent = false;
+          return {
+            ok: true,
+            body: {
+              getReader: () => ({
+                read: async () => {
+                  if (sent) {
+                    return { done: true };
+                  }
+                  sent = true;
+                  return { done: false, value: discoveryBytes };
+                },
+              }),
+            },
+          };
+        }
+        if (url === "/api/social-posts") {
+          const body = JSON.parse(options.body);
+          socialRequests.push(body);
+          return {
+            ok: true,
+            json: async () =>
+              body.probe
+                ? { success: true, cached: draftsCached }
+                : {
+                    success: true,
+                    bluesky: "Episode announcement",
+                    tumblrParts: { title: "Episode", body: "Show notes" },
+                  },
+          };
+        }
+        if (url.startsWith("/api/episode-state")) {
+          return {
+            ok: true,
+            json: async () => ({
+              exists: analysisComplete,
+              phase: "review",
+              jobs: {
+                aiAnalysis: {
+                  status: "completed",
+                  socialDrafted: true,
+                  findings: 0,
+                  fixesApplied: 0,
+                  clipCount: 0,
+                  clipSource: "heuristic",
+                },
+              },
+              clipSuggestions: [],
+              transcriptReview: { findings: [] },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({ success: true, episodes: [] }),
+        };
+      },
+    });
+
+  context.setTimeout = (callback) => {
+    queueMicrotask(callback);
+    return 0;
+  };
+  for (let attempt = 0; attempt < 20 && socialRequests.length < 1; attempt += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(
+    startupStatus.textContent.includes("Discovery complete"),
+    "discovery should complete during startup",
+  );
+  assert.equal(
+    socialRequests.length,
+    1,
+    "discovery should probe for drafts after the initial Social render",
+  );
+  assert.equal(
+    startupDocument.getElementById("social-tab-note").textContent,
+    "No drafts yet - they are made during generation, or generate them now.",
+  );
+
+  // The AI analysis poller must refresh drafts that appear after discovery.
+  draftsCached = true;
+  analysisComplete = true;
+  await context.pollAiAnalysis("/episode");
+  for (let attempt = 0; attempt < 20 && socialRequests.length < 3; attempt += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(
+    socialRequests.length,
+    3,
+    "AI completion should probe and load the newly cached drafts",
+  );
+  assert.equal(
+    startupDocument.getElementById("social-editor").style.display,
+    "block",
+  );
+  assert.equal(
+    startupDocument.getElementById("social-bluesky-text").value,
+    "Episode announcement",
+  );
+
+  context.setActiveTab("generation");
+  await context.pollAiAnalysis("/episode");
+  assert.equal(
+    socialRequests.length,
+    3,
+    "background completion must not load a hidden Social tab",
+  );
+}
+
+testSocialTabRefreshOnStartup()
+  .then(() => console.log("social tab refresh tests passed"))
+  .catch((error) => {
+    console.error("social tab refresh tests failed:", error);
+    process.exitCode = 1;
+  });

@@ -2678,7 +2678,7 @@ async function runDiscovery() {
     resumeAiAnalysisPollingFromDiscover(result.discovered);
     renderBufferSchedulePanel();
     renderPublishChecklist();
-    // The Social tab refetches its drafts the next time it is opened.
+    // Refresh Social after discovery if it is already visible; otherwise it stays lazy.
     socialTabLoadedFor = "";
     if (result.discovered?.jobs?.aiAnalysis?.status === "interrupted") {
       addStatus(
@@ -2704,6 +2704,7 @@ async function runDiscovery() {
     currentDiscoveryData = {
       discoveryData: result.discoveryData,
     };
+    refreshActiveSocialTab(currentEpisodeDir);
     isEpisodeGenerated = result.discovered?.phase === "generated";
     currentMp3Upload = result.discovered?.mp3Upload || null;
     setProcessActionsVisibility();
@@ -4277,6 +4278,16 @@ async function renderSocialTab() {
   }
 }
 
+function refreshActiveSocialTab(episodeDir) {
+  if (
+    episodeDir !== currentEpisodeDir ||
+    tabPanels.social.style.display !== "block"
+  ) {
+    return;
+  }
+  return renderSocialTab();
+}
+
 socialGenerateButton.addEventListener("click", async () => {
   if (!currentDiscoveryData?.discoveryData) {
     addStatus("Run discovery first.");
@@ -4413,6 +4424,7 @@ async function pollAiAnalysis(episodeDir) {
           );
         }
         setSocialDraftsFailed(job.socialDrafted === false);
+        refreshActiveSocialTab(episodeDir);
         renderPublishChecklist();
         if (currentTranscriptFindings.length > 0) {
           addStatus(
