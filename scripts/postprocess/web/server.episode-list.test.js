@@ -86,6 +86,18 @@ function createTestRepo() {
     path.join(repoRoot, "postprocess.config.local.json"),
     JSON.stringify({ notion: { apiKey: "test-key" } }),
   );
+  fs.mkdirSync(path.join(repoRoot, "data"), { recursive: true });
+  fs.writeFileSync(
+    path.join(repoRoot, "data", "todoist-projects.json"),
+    JSON.stringify({
+      version: 1,
+      episodes: {
+        "13-02": { status: "ready" },
+        "13-03": { status: "ready" },
+        "13-04": { status: "ready" },
+      },
+    }),
+  );
   return { repoRoot, episodesRoot };
 }
 
@@ -98,6 +110,35 @@ async function main() {
     "Transcript.vtt",
   ]);
   makeEpisodeFolder(episodesRoot, "13-02", "Today, no files");
+  makeEpisodeFolder(episodesRoot, "13-08", "Folder without Todoist");
+  makeEpisodeFolder(episodesRoot, "13-04", "Date not set");
+  fs.mkdirSync(
+    path.join(
+      episodesRoot,
+      "13-02 - Today, no files",
+      "Recordings",
+      "Zoom recording",
+    ),
+    { recursive: true },
+  );
+  fs.writeFileSync(
+    path.join(
+      episodesRoot,
+      "13-02 - Today, no files",
+      "Recordings",
+      "Zoom recording",
+      "raw-recording.wav",
+    ),
+    "",
+  );
+  const generatedEpisodeDir = path.join(
+    repoRoot,
+    "content",
+    "episode",
+    "2026",
+    "13-01-latest-released",
+  );
+  fs.mkdirSync(generatedEpisodeDir, { recursive: true });
 
   const response = await requestEpisodeList({
     repoRoot,
@@ -127,17 +168,22 @@ async function main() {
         subject: "Upcoming without folder",
         releaseDate: shiftDate(today, 1),
       }),
+      notionEpisode({
+        code: "13-08",
+        subject: "Folder without Todoist",
+        releaseDate: shiftDate(today, 2),
+      }),
       notionEpisode({ code: "13-04", subject: "Date not set" }),
       notionEpisode({
         code: "13-05",
         subject: "Greenhouse bonus",
-        releaseDate: shiftDate(today, 2),
+        releaseDate: shiftDate(today, 3),
         greenhouse: true,
       }),
       notionEpisode({
         code: "13-06",
         subject: "Not planned",
-        releaseDate: shiftDate(today, 2),
+        releaseDate: shiftDate(today, 3),
         status: "Unplanned",
       }),
     ],
@@ -148,19 +194,29 @@ async function main() {
   assert.equal(response.body.warning, null);
   assert.deepEqual(
     response.body.episodes.map((episode) => episode.code),
-    ["13-01", "13-07", "13-02", "13-03", "13-04"],
+    ["13-01", "13-02", "13-03", "13-08", "13-04"],
+  );
+  assert.ok(
+    !response.body.episodes.some((episode) => episode.code === "13-07"),
+    "past Notion episodes without a local Drive folder should be omitted",
   );
   assert.equal(response.body.episodes[0].status.label, "Done");
   assert.equal(response.body.episodes[0].folderExists, true);
-  assert.equal(response.body.episodes[2].status.label, "No files yet");
-  assert.equal(response.body.episodes[3].status.label, "Not prepped");
-  assert.equal(response.body.episodes[3].folderExists, false);
-  assert.equal(response.body.episodes[3].notionBacked, true);
+  assert.equal(response.body.episodes[0].outputDir, generatedEpisodeDir);
+  assert.equal(response.body.episodes[1].status.label, "Recorded");
+  assert.equal(response.body.episodes[1].nextUpcoming, true);
+  assert.equal(response.body.episodes[2].nextUpcoming, false);
+  assert.equal(response.body.episodes[2].status.label, "Not Prepped");
+  assert.equal(response.body.episodes[2].folderExists, false);
+  assert.equal(response.body.episodes[2].notionBacked, true);
   assert.equal(
-    response.body.episodes[3].notionUrl,
+    response.body.episodes[2].notionUrl,
     "https://notion.example/13-03",
   );
+  assert.equal(response.body.episodes[3].status.label, "Not Prepped");
+  assert.equal(response.body.episodes[3].folderExists, true);
   assert.equal(response.body.episodes[4].releaseDate, null);
+  assert.equal(response.body.episodes[4].status.label, "Prepped");
 
   const offlineRepo = createTestRepo();
   makeEpisodeFolder(offlineRepo.episodesRoot, "13-01", "Local fallback");

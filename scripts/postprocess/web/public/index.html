@@ -65,6 +65,54 @@
             <button type="button" id="create-drive-folder-button">
               Create Google Drive Sync Folder
             </button>
+            <button
+              type="button"
+              id="refresh-episode-files-button"
+              class="secondary"
+              title="Check for the MP3 and both transcripts, then open Generation when they are ready"
+            >
+              Refresh Episode Files
+            </button>
+            <section id="prep-todoist-section">
+              <h4>Todoist project</h4>
+              <p
+                id="prep-todoist-status"
+                class="prep-folder-action-note"
+                role="status"
+                aria-live="polite"
+              >
+                Select an episode to check its Todoist project.
+              </p>
+              <a
+                id="prep-todoist-link"
+                href=""
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open Todoist project</a
+              >
+              <div class="prep-todoist-actions">
+                <button type="button" id="create-todoist-project-button">
+                  Create Todoist Project
+                </button>
+                <button
+                  type="button"
+                  id="reset-todoist-dates-button"
+                  class="secondary"
+                  hidden
+                >
+                  Reset Task Dates
+                </button>
+                <button
+                  type="button"
+                  id="delete-todoist-project-button"
+                  class="danger"
+                  hidden
+                >
+                  Remove Todoist Project
+                </button>
+              </div>
+            </section>
             <p
               id="prep-folder-action-note"
               class="prep-folder-action-note"

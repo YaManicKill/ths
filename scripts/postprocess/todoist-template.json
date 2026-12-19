@@ -1,0 +1,182 @@
+{
+  "sections": [
+    {
+      "id": "pre-production",
+      "name": "Pre-production",
+      "tasks": [
+        {
+          "id": "decide-topic",
+          "content": "Decide on Episode topic",
+          "due": { "anchor": "record", "offsetDays": -8 }
+        },
+        {
+          "id": "create-drive-folder",
+          "content": "Create and share Google Drive folder",
+          "due": { "anchor": "record", "offsetDays": -2 }
+        },
+        {
+          "id": "brain-dump",
+          "content": "Brain dump into show-notes",
+          "due": { "anchor": "record", "offsetDays": -2 }
+        }
+      ]
+    },
+    {
+      "id": "recording",
+      "name": "Recording",
+      "tasks": [
+        {
+          "id": "record-episode",
+          "content": "Record episode",
+          "due": { "anchor": "record", "offsetDays": 0 }
+        }
+      ]
+    },
+    {
+      "id": "editing",
+      "name": "Editing",
+      "tasks": [
+        {
+          "id": "edit-episode",
+          "content": "Edit episode",
+          "due": { "anchor": "release", "offsetDays": -2 }
+        },
+        {
+          "id": "import-sync-tracks",
+          "content": "Import and Sync tracks",
+          "parentId": "edit-episode"
+        },
+        {
+          "id": "trim-beginning-end",
+          "content": "Trim the beginning and end",
+          "parentId": "edit-episode"
+        },
+        {
+          "id": "add-outro",
+          "content": "Add outro",
+          "parentId": "edit-episode"
+        },
+        {
+          "id": "listen-through",
+          "content": "Listen through episode",
+          "parentId": "edit-episode"
+        },
+        {
+          "id": "export-episode",
+          "content": "Export episode",
+          "due": { "anchor": "release", "offsetDays": -2 }
+        },
+        {
+          "id": "id3-tags",
+          "content": "Ensure id3 tags are correct",
+          "parentId": "export-episode"
+        },
+        {
+          "id": "render-audio",
+          "content": "Render audio file",
+          "parentId": "export-episode"
+        },
+        {
+          "id": "run-transcript-tool",
+          "content": "Run transcript tool",
+          "parentId": "export-episode"
+        }
+      ]
+    },
+    {
+      "id": "releasing",
+      "name": "Releasing",
+      "tasks": [
+        {
+          "id": "post-processing",
+          "content": "Post Processing",
+          "due": { "anchor": "release", "offsetDays": -2 }
+        },
+        {
+          "id": "run-post-process",
+          "content": "Run Post Process",
+          "parentId": "post-processing"
+        },
+        {
+          "id": "add-links",
+          "content": "Add Links",
+          "parentId": "post-processing"
+        },
+        {
+          "id": "generate-files",
+          "content": "Generate files",
+          "parentId": "post-processing"
+        },
+        {
+          "id": "generate-clips",
+          "content": "Generate clips",
+          "parentId": "post-processing"
+        },
+        {
+          "id": "upload-cdn",
+          "content": "Upload to CDN",
+          "parentId": "post-processing"
+        },
+        {
+          "id": "upload-youtube",
+          "content": "Upload to YouTube",
+          "parentId": "post-processing"
+        },
+        {
+          "id": "shownotes-pr",
+          "content": "Create shownotes PR",
+          "parentId": "post-processing"
+        },
+        {
+          "id": "make-mp3-public",
+          "content": "Make mp3 public",
+          "due": {
+            "anchor": "release",
+            "offsetDays": 0,
+            "time": "19:00"
+          }
+        },
+        {
+          "id": "merge-pr",
+          "content": "Merge PR",
+          "due": {
+            "anchor": "release",
+            "offsetDays": 0,
+            "time": "19:00"
+          }
+        },
+        {
+          "id": "posts",
+          "content": "Posts",
+          "due": { "anchor": "release", "offsetDays": 0 }
+        },
+        {
+          "id": "post-episode",
+          "content": "Post episode",
+          "parentId": "posts"
+        },
+        {
+          "id": "post-clips",
+          "content": "Post clips",
+          "parentId": "posts"
+        }
+      ]
+    },
+    {
+      "id": "next-episode",
+      "name": "Next episode",
+      "tasks": [
+        {
+          "id": "create-next-project",
+          "content": "Create next episode project",
+          "due": { "anchor": "release", "offsetDays": -7 }
+        },
+        {
+          "id": "archive-project",
+          "content": "Archive this project",
+          "due": { "anchor": "release", "offsetDays": 0 }
+        }
+      ]
+    }
+  ]
+}

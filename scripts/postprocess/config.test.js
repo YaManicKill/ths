@@ -144,3 +144,38 @@ assert.throws(
   () => loadPostprocessConfig(rootWith({ notion: { apiKey: 123 } })),
   (error) => error.message.includes('"notion.apiKey"'),
 );
+
+const todoistRoot = rootWith({});
+fs.writeFileSync(
+  path.join(todoistRoot, "postprocess.config.local.json"),
+  JSON.stringify({ todoist: { apiKey: "todoist-test-key" } }),
+);
+const todoistConfig = loadPostprocessConfig(todoistRoot).todoist;
+assert.equal(todoistConfig.apiKey, "todoist-test-key");
+assert.equal(todoistConfig.parentProjectId, "6CrfwXmjv5WhFGrw");
+const todoistParentOverrideRoot = rootWith({});
+fs.writeFileSync(
+  path.join(todoistParentOverrideRoot, "postprocess.config.local.json"),
+  JSON.stringify({ todoist: { parentProjectId: "custom-parent" } }),
+);
+assert.equal(
+  loadPostprocessConfig(todoistParentOverrideRoot).todoist.parentProjectId,
+  "custom-parent",
+);
+assert.equal(
+  loadPostprocessConfig(rootWith({ todoist: { parentProjectId: null } })).todoist
+    .parentProjectId,
+  null,
+);
+assert.equal(
+  loadPostprocessConfig(rootWith({ todoist: { apiKey: "" } })).todoist.apiKey,
+  null,
+);
+assert.throws(
+  () => loadPostprocessConfig(rootWith({ todoist: { apiKey: 123 } })),
+  (error) => error.message.includes('"todoist.apiKey"'),
+);
+assert.throws(
+  () => loadPostprocessConfig(rootWith({ todoist: { parentProjectId: 123 } })),
+  (error) => error.message.includes('"todoist.parentProjectId"'),
+);

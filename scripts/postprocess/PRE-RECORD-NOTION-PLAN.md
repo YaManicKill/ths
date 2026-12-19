@@ -65,12 +65,13 @@ is not part of the initial read-only client.
 - **Ticket 4 — Create a Local Drive-Synced Episode Folder [Complete]:** Added
   the local folder creation API and Prep UI action, including validation,
   sanitization, duplicate protection, and tests.
+- **Ticket 5 — Todoist project & relative-date tasks [Complete]:** Added an
+  editable task template and Prep workflow with release-date validation,
+  derived recording dates, local gitignored ID storage, due-date reset, and
+  confirmation-gated project removal.
 
-## Later Tickets [Not Started]
+## Remaining Tickets [Not Started]
 
-- **Ticket 5 — Todoist project & relative-date tasks [Not Started - Needs Requirements]:**
-  Create a Todoist project and tasks with due dates computed relative to the
-  `Record` and `Release Date`.
 - **Ticket 6 — Share Drive folder & write its link to Notion [Not Started]:** Use
   Drive API to share the folder with co-hosts and write its URL to Notion's
   `Google Drive` property. Requires Drive OAuth/permissions and read/write
@@ -83,5 +84,4 @@ is not part of the initial read-only client.
   codes and Wednesday dates. Requires read/write Notion access.
 
 Tickets 6–8 are separate write integrations and should be scoped and reviewed
-before implementation. Ticket 5 also needs its task names and relative-date
-rules specified before it is implemented.
+before implementation.

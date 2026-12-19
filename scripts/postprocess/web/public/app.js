@@ -3840,6 +3840,7 @@ bufferScheduleButton.addEventListener("click", async () => {
 // a dock that stays visible rather than on a tab of its own.
 
 const TAB_STORAGE_KEY = "ths-postprocess-active-tab";
+let userSelectedTab = false;
 const tabPanels = {
   prep: document.getElementById("tab-prep"),
   generation: document.getElementById("tab-generation"),
@@ -3866,10 +3867,31 @@ const prepNotionLink = document.getElementById("prep-notion-link");
 const createDriveFolderButton = document.getElementById(
   "create-drive-folder-button",
 );
+const refreshEpisodeFilesButton = document.getElementById(
+  "refresh-episode-files-button",
+);
 const prepFolderActionNote = document.getElementById(
   "prep-folder-action-note",
 );
+const prepTodoistStatus = document.getElementById("prep-todoist-status");
+const prepTodoistLink = document.getElementById("prep-todoist-link");
+const createTodoistProjectButton = document.getElementById(
+  "create-todoist-project-button",
+);
+const resetTodoistDatesButton = document.getElementById(
+  "reset-todoist-dates-button",
+);
+const deleteTodoistProjectButton = document.getElementById(
+  "delete-todoist-project-button",
+);
 let isCreatingDriveFolder = false;
+let isRefreshingEpisodeFiles = false;
+let todoistConfigured = false;
+let todoistProject = null;
+let todoistStatusCode = "";
+let isTodoistActionInFlight = false;
+let todoistActionInProgress = null;
+let todoistActionError = null;
 const statusDock = document.getElementById("status-dock");
 const statusDockHeader = document.getElementById("status-dock-header");
 const statusDockToggle = document.getElementById("status-dock-toggle");
@@ -3884,15 +3906,29 @@ function hasEpisodeSourceFiles() {
   );
 }
 
+function isGeneratedEpisodeStatus(episode) {
+  const label = String(episode?.status?.label || "");
+  return (
+    episode?.status?.kind === "done" ||
+    label === "Generated" ||
+    label.startsWith("Live - missing:")
+  );
+}
+
 function updateEpisodeTabAvailability() {
   const sourceFilesReady = hasEpisodeSourceFiles();
+  const canOpenExistingPublishState =
+    Boolean(selectedPickerEpisode?.outputDir) &&
+    isGeneratedEpisodeStatus(selectedPickerEpisode);
   for (const key of ["generation", "clips", "social", "publish"]) {
     const button = tabButtons[key];
-    button.disabled = !sourceFilesReady;
-    button.title = sourceFilesReady
+    const available =
+      sourceFilesReady || (key === "publish" && canOpenExistingPublishState);
+    button.disabled = !available;
+    button.title = available
       ? ""
       : "Available when the MP3 and both transcripts are present";
-    button.setAttribute("aria-disabled", String(!sourceFilesReady));
+    button.setAttribute("aria-disabled", String(!available));
   }
   return sourceFilesReady;
 }
@@ -3926,6 +3962,14 @@ function renderPrepTab() {
     prepEpisodeDetails.style.display = "none";
     prepNotionLink.hidden = true;
     syncPrepFolderAction();
+    syncPrepEpisodeFilesAction();
+    todoistStatusCode = "";
+    todoistConfigured = false;
+    todoistProject = null;
+    prepTodoistStatus.textContent = "Select an episode to check its Todoist project.";
+    prepTodoistStatus.className = "prep-folder-action-note";
+    prepTodoistLink.hidden = true;
+    syncPrepTodoistActions();
     return;
   }
 
@@ -3964,9 +4008,217 @@ function renderPrepTab() {
   prepNotionLink.href = notionUrl || "";
   prepNotionLink.hidden = !notionUrl;
   syncPrepFolderAction();
+  syncPrepEpisodeFilesAction();
+  if (todoistStatusCode !== episode.code) {
+    refreshTodoistStatus(episode);
+  } else {
+    renderTodoistStatus(episode);
+  }
 }
 
+function syncPrepTodoistActions() {
+  const episode = selectedPickerEpisode;
+  const hasProject = Boolean(todoistProject);
+  const partialProject = todoistProject?.status === "partial";
+  createTodoistProjectButton.hidden = hasProject || !episode;
+  createTodoistProjectButton.disabled =
+    isTodoistActionInFlight ||
+    !episode ||
+    !todoistConfigured ||
+    !episode.releaseDate ||
+    hasProject;
+  resetTodoistDatesButton.hidden = !hasProject || partialProject;
+  resetTodoistDatesButton.disabled =
+    isTodoistActionInFlight || !todoistConfigured || !episode?.releaseDate;
+  deleteTodoistProjectButton.hidden = !hasProject;
+  deleteTodoistProjectButton.disabled =
+    isTodoistActionInFlight || !todoistConfigured;
+  createTodoistProjectButton.textContent = isTodoistActionInFlight
+    ? "Working..."
+    : "Create Todoist Project";
+}
+
+function renderTodoistStatus(episode) {
+  prepTodoistLink.hidden = true;
+  prepTodoistLink.href = "";
+  prepTodoistStatus.className = "prep-folder-action-note";
+  if (todoistActionError?.code === episode.code) {
+    prepTodoistStatus.textContent =
+      `Todoist ${todoistActionError.action} failed: ${todoistActionError.message}`;
+    prepTodoistStatus.className = "prep-folder-action-note error";
+  } else if (todoistActionInProgress?.code === episode.code) {
+    prepTodoistStatus.textContent =
+      todoistActionInProgress.action === "create"
+        ? "Creating Todoist project and tasks..."
+        : todoistActionInProgress.action === "reset-dates"
+          ? "Resetting Todoist task dates..."
+          : "Removing Todoist project...";
+  } else if (!todoistConfigured) {
+    prepTodoistStatus.textContent =
+      "Todoist is not configured. Add todoist.apiKey to postprocess.config.local.json or set TODOIST_API_TOKEN.";
+  } else if (todoistProject?.status === "ready") {
+    prepTodoistStatus.textContent = `Project ready: ${todoistProject.name}`;
+    if (todoistProject.url) {
+      try {
+        const url = new URL(todoistProject.url);
+        if (
+          url.protocol === "https:" &&
+          (url.hostname === "todoist.com" ||
+            url.hostname.endsWith(".todoist.com"))
+        ) {
+          prepTodoistLink.href = url.href;
+          prepTodoistLink.hidden = false;
+        }
+      } catch {
+        // Hide malformed project URLs.
+      }
+    }
+  } else if (todoistProject) {
+    prepTodoistStatus.textContent =
+      "Todoist project creation was incomplete. Remove the partial project before retrying.";
+    prepTodoistStatus.className = "prep-folder-action-note error";
+  } else if (!episode.releaseDate) {
+    prepTodoistStatus.textContent =
+      "Add a Release Date in Notion before creating a Todoist project.";
+  } else {
+    prepTodoistStatus.textContent = "No Todoist project created yet.";
+  }
+  syncPrepTodoistActions();
+}
+
+async function refreshTodoistStatus(episode, { force = false } = {}) {
+  const code = String(episode?.code || "");
+  if (!code) {
+    return;
+  }
+  if (!force && todoistStatusCode === code) {
+    renderTodoistStatus(episode);
+    return;
+  }
+
+  const selectionVersion = episodeSelectionVersion;
+  todoistStatusCode = code;
+  todoistConfigured = false;
+  todoistProject = null;
+  prepTodoistStatus.textContent = "Checking Todoist project...";
+  prepTodoistLink.hidden = true;
+  syncPrepTodoistActions();
+  try {
+    const response = await fetch(
+      `/api/prep/todoist?code=${encodeURIComponent(code)}`,
+    );
+    const body = await response.json();
+    if (!response.ok || !body.success) {
+      throw new Error(body.error || "Todoist status check failed");
+    }
+    if (
+      selectionVersion !== episodeSelectionVersion ||
+      selectedPickerEpisode?.code !== code
+    ) {
+      return;
+    }
+    todoistConfigured = Boolean(body.configured);
+    todoistProject = body.project || null;
+    renderTodoistStatus(episode);
+  } catch (error) {
+    if (
+      selectionVersion === episodeSelectionVersion &&
+      selectedPickerEpisode?.code === code
+    ) {
+      todoistStatusCode = "";
+      prepTodoistStatus.textContent = `Todoist status unavailable: ${error.message}`;
+      prepTodoistStatus.className = "prep-folder-action-note error";
+      syncPrepTodoistActions();
+    }
+  }
+}
+
+async function runTodoistAction(action, confirmationText) {
+  const episode = selectedPickerEpisode;
+  if (!episode || isTodoistActionInFlight) {
+    return;
+  }
+  if (confirmationText && !window.confirm(confirmationText)) {
+    return;
+  }
+
+  const selectionVersion = episodeSelectionVersion;
+  const isStillSelected = () =>
+    selectionVersion === episodeSelectionVersion &&
+    selectedPickerEpisode?.code === episode.code;
+  todoistActionError = null;
+  todoistActionInProgress = { code: episode.code, action };
+  isTodoistActionInFlight = true;
+  prepTodoistStatus.textContent =
+    action === "create"
+      ? "Creating Todoist project and tasks..."
+      : action === "reset-dates"
+        ? "Resetting Todoist task dates..."
+        : "Removing Todoist project...";
+  prepTodoistStatus.className = "prep-folder-action-note";
+  syncPrepTodoistActions();
+
+  try {
+    const requestBody = { code: episode.code };
+    if (action === "delete") {
+      requestBody.confirm = true;
+    }
+    const response = await fetch(`/api/prep/todoist/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(requestBody),
+    });
+    const body = await response.json();
+    if (!response.ok || !body.success) {
+      throw new Error(body.error || "Todoist action failed");
+    }
+    todoistActionInProgress = null;
+    await refreshTodoistStatus(episode, { force: true });
+    if (isStillSelected()) {
+      if (action === "create") {
+        prepTodoistStatus.textContent = `Created Todoist project: ${body.project?.name || episode.code}`;
+      } else if (action === "reset-dates") {
+        prepTodoistStatus.textContent = `Reset dates for ${body.updated} tasks; skipped ${body.skipped}.`;
+      } else {
+        prepTodoistStatus.textContent = `Removed Todoist project: ${body.projectName}`;
+      }
+      prepTodoistStatus.className = "prep-folder-action-note";
+    } else {
+      addStatus(`Todoist ${action} completed for ${episode.code}`);
+    }
+  } catch (error) {
+    todoistActionError = {
+      code: episode.code,
+      action,
+      message: error.message,
+    };
+    addStatus(`Todoist ${action} failed for ${episode.code}: ${error.message}`);
+    if (isStillSelected()) {
+      renderTodoistStatus(episode);
+    }
+  } finally {
+    isTodoistActionInFlight = false;
+    todoistActionInProgress = null;
+    syncPrepTodoistActions();
+  }
+}
+
+createTodoistProjectButton.addEventListener("click", () =>
+  runTodoistAction("create"),
+);
+resetTodoistDatesButton.addEventListener("click", () =>
+  runTodoistAction("reset-dates"),
+);
+deleteTodoistProjectButton.addEventListener("click", () =>
+  runTodoistAction(
+    "delete",
+    `Remove the Todoist project and all its tasks for ${selectedPickerEpisode?.code}? This cannot be undone.`,
+  ),
+);
+
 function syncPrepFolderAction() {
+  createDriveFolderButton.hidden =
+    !selectedPickerEpisode || Boolean(selectedPickerEpisode.folderExists);
   createDriveFolderButton.disabled =
     isCreatingDriveFolder ||
     !selectedPickerEpisode ||
@@ -3974,6 +4226,15 @@ function syncPrepFolderAction() {
   createDriveFolderButton.textContent = isCreatingDriveFolder
     ? "Creating..."
     : "Create Google Drive Sync Folder";
+}
+
+function syncPrepEpisodeFilesAction() {
+  refreshEpisodeFilesButton.hidden = !selectedPickerEpisode;
+  refreshEpisodeFilesButton.disabled =
+    isRefreshingEpisodeFiles || !selectedPickerEpisode;
+  refreshEpisodeFilesButton.textContent = isRefreshingEpisodeFiles
+    ? "Checking..."
+    : "Refresh Episode Files";
 }
 
 async function createDriveSyncFolder() {
@@ -4051,11 +4312,110 @@ async function createDriveSyncFolder() {
   }
 }
 
+async function refreshSelectedEpisodeFiles() {
+  const episode = selectedPickerEpisode;
+  if (!episode || isRefreshingEpisodeFiles) {
+    return;
+  }
+  const selectionVersion = episodeSelectionVersion;
+  const isStillSelected = () =>
+    selectionVersion === episodeSelectionVersion &&
+    selectedPickerEpisode?.code === episode.code;
+
+  isRefreshingEpisodeFiles = true;
+  prepFolderActionNote.hidden = false;
+  prepFolderActionNote.className = "prep-folder-action-note";
+  prepFolderActionNote.textContent =
+    "Checking the local episode folder for generation files...";
+  syncPrepEpisodeFilesAction();
+
+  try {
+    const body = await refreshEpisodePicker();
+    if (!body) {
+      throw new Error(episodePickerNotice.textContent || "Episode list refresh failed");
+    }
+    if (!isStillSelected()) {
+      return;
+    }
+
+    const refreshedEpisode =
+      body.episodes.find((item) => item.code === episode.code) ||
+      (body.source === "drive" ? episode : null);
+    if (!refreshedEpisode) {
+      throw new Error(`Episode ${episode.code} was not returned by the refresh`);
+    }
+
+    selectedPickerEpisode =
+      body.source === "drive" && refreshedEpisode !== episode
+        ? {
+            ...episode,
+            folderExists: refreshedEpisode.folderExists,
+            folderPath: refreshedEpisode.folderPath,
+            mp3Path: refreshedEpisode.mp3Path,
+            transcriptMdPath: refreshedEpisode.transcriptMdPath,
+            transcriptVttPath: refreshedEpisode.transcriptVttPath,
+            outputDir: refreshedEpisode.outputDir || episode.outputDir,
+            status: refreshedEpisode.status,
+          }
+        : refreshedEpisode;
+
+    const missingFiles = [
+      ["mp3Path", "MP3"],
+      ["transcriptMdPath", "Markdown transcript"],
+      ["transcriptVttPath", "VTT transcript"],
+    ]
+      .filter(([field]) => !String(selectedPickerEpisode[field] || "").trim())
+      .map(([, label]) => label);
+
+    if (missingFiles.length) {
+      renderPrepTab();
+      updateEpisodeTabAvailability();
+      prepFolderActionNote.hidden = false;
+      prepFolderActionNote.className = "prep-folder-action-note";
+      prepFolderActionNote.textContent =
+        `Still waiting for: ${missingFiles.join(", ")}. Sync the files into the local episode folder, then refresh again.`;
+      return;
+    }
+
+    const readyEpisode = selectedPickerEpisode;
+    await loadEpisodeFromPicker(readyEpisode);
+    if (selectedPickerEpisode?.code === episode.code) {
+      addStatus(
+        `✓ ${episode.code}: required source files found; Generation opened for discovery.`,
+      );
+      prepFolderActionNote.hidden = false;
+      prepFolderActionNote.className = "prep-folder-action-note";
+      prepFolderActionNote.textContent =
+        "Required files are present. Generation opened; check the status log for discovery results.";
+    }
+  } catch (error) {
+    if (isStillSelected()) {
+      prepFolderActionNote.hidden = false;
+      prepFolderActionNote.className = "prep-folder-action-note error";
+      prepFolderActionNote.textContent =
+        `Could not check files for ${episode.code}: ${error.message}`;
+    } else {
+      addStatus(`Could not check files for ${episode.code}: ${error.message}`);
+    }
+  } finally {
+    isRefreshingEpisodeFiles = false;
+    syncPrepEpisodeFilesAction();
+  }
+}
+
 function setActiveTab(name) {
   const sourceFilesReady = updateEpisodeTabAvailability();
   const requestedTab = tabPanels[name] ? name : "generation";
+  const canOpenExistingPublishState =
+    requestedTab === "publish" &&
+    Boolean(selectedPickerEpisode?.outputDir) &&
+    isGeneratedEpisodeStatus(selectedPickerEpisode);
   const tab =
-    !sourceFilesReady && requestedTab !== "prep" ? "prep" : requestedTab;
+    !sourceFilesReady &&
+    requestedTab !== "prep" &&
+    !canOpenExistingPublishState
+      ? "prep"
+      : requestedTab;
   for (const [key, panel] of Object.entries(tabPanels)) {
     const active = key === tab;
     panel.style.display = active ? "block" : "none";
@@ -4085,13 +4445,23 @@ function setActiveTab(name) {
 }
 
 createDriveFolderButton.addEventListener("click", createDriveSyncFolder);
+refreshEpisodeFilesButton.addEventListener(
+  "click",
+  refreshSelectedEpisodeFiles,
+);
 
 for (const [key, button] of Object.entries(tabButtons)) {
-  button.addEventListener("click", () => setActiveTab(key));
+  button.addEventListener("click", () => {
+    userSelectedTab = true;
+    setActiveTab(key);
+  });
 }
 document
   .getElementById("publish-goto-clips-button")
-  .addEventListener("click", () => setActiveTab("clips"));
+  .addEventListener("click", () => {
+    userSelectedTab = true;
+    setActiveTab("clips");
+  });
 
 // The initial setActiveTab call lives at the end of the file: restoring the
 // publish tab runs renderPublishChecklist, whose element consts are declared
@@ -5927,7 +6297,7 @@ async function refreshEpisodePicker() {
     episodePickerNotice.className = "episode-picker-notice error";
     episodePickerNotice.hidden = false;
     renderEpisodePicker();
-    return;
+    return null;
   }
   episodePickerNotice.textContent = body.warning || "";
   episodePickerNotice.className = "episode-picker-notice warning";
@@ -5936,6 +6306,7 @@ async function refreshEpisodePicker() {
   if (selectedPickerEpisode) {
     renderPrepTab();
   }
+  return body;
 }
 
 function formatPickerDate(value) {
@@ -6103,6 +6474,77 @@ function getCurrentEpisodePickerFallback() {
   };
 }
 
+function getDefaultTabForEpisode(episode) {
+  const statusLabel = String(episode?.status?.label || "");
+  if (
+    isGeneratedEpisodeStatus(episode) &&
+    (hasEpisodeSourceFiles() || Boolean(episode?.outputDir))
+  ) {
+    return "publish";
+  }
+  if (
+    statusLabel === "Not prepped" ||
+    statusLabel === "Not Prepped" ||
+    statusLabel === "No files yet" ||
+    !hasEpisodeSourceFiles()
+  ) {
+    return "prep";
+  }
+  return "generation";
+}
+
+function getCurrentEpisodeDefaultTab() {
+  const currentEpisode = getCurrentEpisodePickerFallback();
+  if (!currentEpisode) {
+    return null;
+  }
+
+  const episode =
+    episodePickerEpisodes.find(({ code }) => code === currentEpisode.code) ||
+    currentEpisode;
+  const statusAwareEpisode =
+    isEpisodeGenerated && !isGeneratedEpisodeStatus(episode)
+      ? { ...episode, status: { kind: "progress", label: "Generated" } }
+      : episode;
+  return getDefaultTabForEpisode(statusAwareEpisode);
+}
+
+function hasEpisodePrefill() {
+  return [
+    "mp3Path",
+    "transcriptMdPath",
+    "transcriptVttPath",
+    "episodeTitle",
+    "description",
+    "publishDate",
+  ].some((name) =>
+    String(form.elements.namedItem(name)?.value || "").trim(),
+  );
+}
+
+function findCachedUpcomingEpisode(episodes) {
+  const now = new Date();
+  const today = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+  const upcoming = episodes
+    .map((episode) => ({
+      episode,
+      releaseDay:
+        /^(\d{4}-\d{2}-\d{2})/.exec(String(episode.releaseDate || ""))?.[1] ||
+        null,
+    }))
+    .filter(({ releaseDay }) => releaseDay && releaseDay >= today)
+    .sort(
+      (a, b) =>
+        a.releaseDay.localeCompare(b.releaseDay) ||
+        a.episode.code.localeCompare(b.episode.code),
+    );
+  return upcoming[0]?.episode || null;
+}
+
 function loadEpisodeFromPicker(episode) {
   episodeSelectionVersion += 1;
   selectedPickerEpisode = episode;
@@ -6111,7 +6553,7 @@ function loadEpisodeFromPicker(episode) {
   clearTimeout(reviewOverridesSaveTimer);
   clearTimeout(socialEditsSaveTimer);
   currentDiscoveryData = null;
-  currentEpisodeDir = "";
+  currentEpisodeDir = episode.outputDir || "";
   currentRunResult = null;
   currentClipSuggestions = [];
   clipApprovalState = [];
@@ -6141,16 +6583,20 @@ function loadEpisodeFromPicker(episode) {
   setInputValue("transcriptMdPath", episode.transcriptMdPath || "");
   setInputValue("transcriptVttPath", episode.transcriptVttPath || "");
   updateEpisodeTabAvailability();
+  episodePickerAutoOpened = true;
   episodePickerSection.open = false;
   renderEpisodePicker();
+  const defaultTab = getDefaultTabForEpisode(episode);
   if (hasEpisodeSourceFiles()) {
-    setActiveTab("generation");
+    setActiveTab(defaultTab);
     return runDiscovery();
   }
-  setActiveTab("prep");
-  addStatus(
-    `${episode.code} selected. Generation, Clips, Social, and Publish will be available when the MP3 and both transcripts are present.`,
-  );
+  setActiveTab(defaultTab);
+  if (defaultTab === "prep") {
+    addStatus(
+      `${episode.code} selected. Generation, Clips, Social, and Publish will be available when the MP3 and both transcripts are present.`,
+    );
+  }
 }
 
 // Coming back to the window usually means files were just exported or another
@@ -6162,18 +6608,65 @@ window.addEventListener("focus", () => {
 prefillFromQuery();
 episodePickerEpisodes = readCachedEpisodePicker();
 renderEpisodePicker();
-refreshEpisodePicker();
-runDiscovery().finally(() => {
+const startupHadEpisodePrefill = hasEpisodePrefill();
+let startupCachedEpisodeCode = null;
+let cachedEpisodeLoad;
+if (!startupHadEpisodePrefill) {
+  const cachedUpcomingEpisode = findCachedUpcomingEpisode(episodePickerEpisodes);
+  if (cachedUpcomingEpisode) {
+    startupCachedEpisodeCode = cachedUpcomingEpisode.code;
+    cachedEpisodeLoad = loadEpisodeFromPicker(cachedUpcomingEpisode);
+  }
+}
+const startupEpisodeSelectionVersion = episodeSelectionVersion;
+const initialPickerRefresh = refreshEpisodePicker();
+const initialDiscovery = cachedEpisodeLoad || runDiscovery();
+initialDiscovery.finally(() => {
   resumeVideoStatusPollingIfNeeded();
   resumeClipStatusPollingIfNeeded();
 });
+Promise.allSettled([initialPickerRefresh, initialDiscovery]).then(
+  ([pickerRefreshResult]) => {
+    if (
+      userSelectedTab ||
+      episodeSelectionVersion !== startupEpisodeSelectionVersion
+    ) {
+      return;
+    }
+    const liveUpcomingEpisode =
+      pickerRefreshResult.status === "fulfilled" &&
+      pickerRefreshResult.value?.source === "notion"
+        ? episodePickerEpisodes.find((episode) => episode.nextUpcoming)
+        : null;
+    if (startupCachedEpisodeCode) {
+      if (
+        liveUpcomingEpisode &&
+        liveUpcomingEpisode.code !== startupCachedEpisodeCode
+      ) {
+        loadEpisodeFromPicker(liveUpcomingEpisode);
+      }
+      return;
+    }
+    if (!startupHadEpisodePrefill && liveUpcomingEpisode) {
+      loadEpisodeFromPicker(liveUpcomingEpisode);
+      return;
+    }
+    const defaultTab = getCurrentEpisodeDefaultTab();
+    if (defaultTab) {
+      setActiveTab(defaultTab);
+    }
+  },
+);
 
 // Last, after every element const above exists: restoring the publish tab runs
 // renderPublishChecklist immediately.
 let initialTab = "generation";
 try {
-  initialTab = localStorage.getItem(TAB_STORAGE_KEY) || "generation";
+  initialTab =
+    getCurrentEpisodeDefaultTab() ||
+    localStorage.getItem(TAB_STORAGE_KEY) ||
+    "generation";
 } catch {
-  // Fall through to the default tab.
+  initialTab = getCurrentEpisodeDefaultTab() || "generation";
 }
 setActiveTab(initialTab);

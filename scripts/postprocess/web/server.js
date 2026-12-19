@@ -86,6 +86,19 @@ const { parseVttCues } = require("../vtt");
 const { generateClipVideos, generateVideoFromChapters } = require("../video");
 const { loadPostprocessConfig } = require("../config");
 const {
+  TodoistApiError,
+  TodoistTransportError,
+  createTodoistClient,
+  resolveTodoist,
+} = require("../todoist");
+const {
+  createEpisodeTodoistProject,
+  deleteEpisodeTodoistProject,
+  getTodoistProject,
+  readTodoistProjectStore,
+  resetEpisodeTodoistDates,
+} = require("../todoist-planner");
+const {
   expandHome,
   listEpisodeSourceFolders,
 } = require("../episode-discovery");
@@ -773,7 +786,10 @@ function getNotionReleaseDay(value, timezone) {
   return getCalendarDateInTimezone(text, timezone);
 }
 
-function selectNotionEpisodesForPicker(episodes, { today, timezone }) {
+function selectNotionEpisodesForPicker(
+  episodes,
+  { today, timezone, sourceCodes },
+) {
   if (!Array.isArray(episodes)) {
     throw new Error("Notion episode list must be an array");
   }
@@ -793,17 +809,19 @@ function selectNotionEpisodesForPicker(episodes, { today, timezone }) {
     (latest, candidate) =>
       candidate.releaseDay &&
       candidate.releaseDay < today &&
+      sourceCodes.has(candidate.episode.code) &&
       (!latest || candidate.releaseDay > latest)
         ? candidate.releaseDay
         : latest,
     null,
   );
-  return candidates
+  const selected = candidates
     .filter(
-      ({ releaseDay }) =>
+      ({ episode, releaseDay }) =>
         releaseDay === null ||
         releaseDay >= today ||
-        releaseDay === latestPastDay,
+        (releaseDay === latestPastDay &&
+          sourceCodes.has(episode.code)),
     )
     .sort((a, b) => {
       if (a.releaseDay === null) {
@@ -818,8 +836,14 @@ function selectNotionEpisodesForPicker(episodes, { today, timezone }) {
         a.releaseDay.localeCompare(b.releaseDay) ||
         a.episode.code.localeCompare(b.episode.code)
       );
-    })
-    .map(({ episode }) => episode);
+    });
+  const nextUpcomingCode = selected.find(
+    ({ releaseDay }) => releaseDay && releaseDay >= today,
+  )?.episode.code;
+  return selected.map(({ episode }) => ({
+    ...episode,
+    nextUpcoming: episode.code === nextUpcomingCode,
+  }));
 }
 
 function listEpisodeSourceFoldersIfPresent(episodesRoot) {
@@ -887,6 +911,7 @@ function startServer({
   lockPath,
   repoRoot: configuredRepoRoot,
   listNotionEpisodesImpl = listNotionEpisodes,
+  createTodoistClientImpl = createTodoistClient,
 } = {}) {
   const publicDir = path.join(__dirname, "public");
   const repoRoot = path.resolve(
@@ -2512,6 +2537,149 @@ function startServer({
       return;
     }
 
+    if (req.method === "GET" && pathname === "/api/prep/todoist") {
+      try {
+        const code = String(parsedUrl.searchParams.get("code") || "").trim();
+        if (!/^\d{2}-\d{2}$/.test(code)) {
+          sendJson(res, 400, {
+            success: false,
+            error: "Episode code must use the SS-EE format",
+          });
+          return;
+        }
+        const config = loadPostprocessConfig(repoRoot);
+        const project = getTodoistProject(repoRoot, code);
+        sendJson(res, 200, {
+          success: true,
+          configured: Boolean(resolveTodoist(config)),
+          project: project
+            ? {
+                name: project.projectName,
+                url: project.projectUrl,
+                status: project.status,
+              }
+            : null,
+        });
+      } catch (error) {
+        sendJson(res, 400, { success: false, error: error.message });
+      }
+      return;
+    }
+
+    if (
+      req.method === "POST" &&
+      [
+        "/api/prep/todoist/create",
+        "/api/prep/todoist/reset-dates",
+        "/api/prep/todoist/delete",
+      ].includes(pathname)
+    ) {
+      let payload;
+      try {
+        const body = await readRequestBody(req);
+        payload = JSON.parse(body || "{}");
+      } catch (error) {
+        sendJson(res, 400, { success: false, error: error.message });
+        return;
+      }
+
+      const code = typeof payload.code === "string" ? payload.code.trim() : "";
+      if (!/^\d{2}-\d{2}$/.test(code)) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode code must use the SS-EE format",
+        });
+        return;
+      }
+      if (
+        pathname === "/api/prep/todoist/delete" &&
+        payload.confirm !== true
+      ) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Explicit confirmation is required to remove a Todoist project",
+        });
+        return;
+      }
+
+      try {
+        const config = loadPostprocessConfig(repoRoot);
+        const todoist = resolveTodoist(config);
+        if (!todoist) {
+          sendJson(res, 400, {
+            success: false,
+            error:
+              "Todoist is not configured - add todoist.apiKey to postprocess.config.local.json or set TODOIST_API_TOKEN",
+          });
+          return;
+        }
+        const client = createTodoistClientImpl(todoist);
+        if (pathname === "/api/prep/todoist/delete") {
+          const result = await deleteEpisodeTodoistProject({
+            repoRoot,
+            code,
+            client,
+          });
+          sendJson(res, 200, { success: true, ...result });
+          return;
+        }
+
+        const notion = resolveNotion(config);
+        if (!notion) {
+          sendJson(res, 400, {
+            success: false,
+            error:
+              "Notion is not configured - a current Notion episode and Release Date are required",
+          });
+          return;
+        }
+        const notionEpisodes = await listNotionEpisodesImpl(notion);
+        const episode = notionEpisodes.find((item) => item.code === code);
+        if (!episode) {
+          sendJson(res, 400, {
+            success: false,
+            error: `No current Notion episode found for ${code}`,
+          });
+          return;
+        }
+
+        if (pathname === "/api/prep/todoist/create") {
+          const project = await createEpisodeTodoistProject({
+            repoRoot,
+            episode,
+            timezone: config.timezone,
+            parentProjectId: config.todoist.parentProjectId,
+            client,
+          });
+          sendJson(res, 201, {
+            success: true,
+            project: {
+              name: project.projectName,
+              url: project.projectUrl,
+              status: project.status,
+            },
+          });
+          return;
+        }
+
+        const result = await resetEpisodeTodoistDates({
+          repoRoot,
+          episode,
+          timezone: config.timezone,
+          client,
+        });
+        sendJson(res, 200, { success: true, ...result });
+      } catch (error) {
+        const status =
+          error instanceof TodoistApiError ||
+          error instanceof TodoistTransportError
+            ? 502
+            : 400;
+        sendJson(res, status, { success: false, error: error.message });
+      }
+      return;
+    }
+
     // Notion is authoritative for planned episodes; local Drive/repository state
     // enriches each row. When Notion is unavailable, preserve the folder-only list
     // and explain that unrecorded episodes cannot be shown.
@@ -2544,12 +2712,14 @@ function startServer({
         const sourceByCode = new Map(
           sources.map((source) => [source.code, source]),
         );
+        const todoistProjects = readTodoistProjectStore(repoRoot).episodes;
         const now = Date.now();
         const today = getCalendarDateInTimezone(new Date(now), config.timezone);
         const candidates = usingNotion
           ? selectNotionEpisodesForPicker(notionEpisodes, {
               today,
               timezone: config.timezone,
+              sourceCodes: new Set(sources.map((source) => source.code)),
             }).map((notionEpisode) => ({
               notionEpisode,
               source: sourceByCode.get(notionEpisode.code) || null,
@@ -2621,6 +2791,10 @@ function startServer({
           if (!source?.transcriptVttPath) {
             missing.push("transcript VTT");
           }
+          const prepped = Boolean(
+            source && todoistProjects[code]?.status === "ready",
+          );
+          const recorded = Boolean(source?.hasRecordingAudio && missing.length);
 
           let status;
           let released = false;
@@ -2692,6 +2866,16 @@ function startServer({
             status = { kind: "ready", label: "Not started" };
           }
 
+          if (!released && missing.length > 0) {
+            if (!prepped) {
+              status = { kind: "ready", label: "Not Prepped" };
+            } else if (recorded) {
+              status = { kind: "recorded", label: "Recorded" };
+            } else {
+              status = { kind: "prepped", label: "Prepped" };
+            }
+          }
+
           episodes.push({
             code,
             name:
@@ -2701,6 +2885,7 @@ function startServer({
             hosts: notionEpisode?.hosts || [],
             notionUrl: notionEpisode?.notionUrl || null,
             googleDriveUrl: notionEpisode?.googleDriveUrl || null,
+            outputDir,
             notionBacked: Boolean(notionEpisode),
             folderExists: Boolean(source),
             folderPath: source?.folderPath || null,
@@ -2708,6 +2893,7 @@ function startServer({
             transcriptMdPath: source?.transcriptMdPath || null,
             transcriptVttPath: source?.transcriptVttPath || null,
             releaseDate,
+            nextUpcoming: notionEpisode?.nextUpcoming === true,
             status,
           });
         }

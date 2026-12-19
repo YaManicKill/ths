@@ -44,20 +44,33 @@ episode title, burned-in subtitles and a progress bar.
 
 - **Episode picker**: Planned THS episodes from Notion are listed with local Drive
   and repository state. It shows the most recently released episode, today's and
-  upcoming episodes, and undated records at the end; older released episodes are
-  omitted. Past episodes show Done (meaning fully released: MP3 public, YouTube live,
+  upcoming episodes, and undated records at the end; past episodes without a local
+  Drive folder and older released episodes are omitted. Past episodes show Done
+  (meaning fully released: MP3 public, YouTube live,
   Social Posts pressed, clips scheduled - a recent release missing a step shows
   "Live - missing: ..." instead). Generated and in-progress episodes show their
-  progress; episodes without a local folder show "Not prepped", and folders without
-  source files show what's missing. Notion episodes can be selected before recording
-  to review their details in Prep; Generation, Clips, Social, and Publish remain
-  disabled until the MP3 and both transcripts exist. If Notion is not configured or
+  progress. Notion episodes can be selected before recording to review their details
+  in Prep; Generation, Clips, Social, and Publish remain disabled until the MP3 and
+  both transcripts exist. A single status badge shows
+  Not Prepped when the local folder or complete Todoist project is missing, Prepped
+  when both exist but there are no recordings, or Recorded when recordings exist
+  while one or more post-processing inputs are missing. Once all inputs exist, the
+  previous generation/release status is shown. On an empty app startup, the earliest
+  episode dated today or later is selected from the cached list immediately, then
+  reconciled with live Notion results; an episode already loaded at startup is
+  preserved. If Notion is not configured or
   temporarily unavailable, the picker visibly falls back to local Drive folders only;
   authentication and schema errors are shown rather than hidden. Loading a ready
   episode also checks out its branch when that is safe: the tree is clean and the
   branch carries unmerged work.
   Prep can create the episode folder and `Recordings/` inside the configured,
   locally synced Episodes root; it does not create or share a folder through Drive.
+  Prep can also create a Todoist sub-project under the configured parent project
+  from the editable `todoist-template.json`; a Notion Release Date is required,
+  and a missing Record date is derived as four days before release. Reset Task
+  Dates recalculates due dates without changing task completion, and Remove
+  Todoist Project is confirmation-gated. Todoist project and task IDs are stored
+  locally in the gitignored `data/todoist-projects.json`, not in Notion.
   The browser renders its cached Notion list immediately and refreshes it in the
   background; when there is no cache, the preselected current episode is shown while
   Notion loads. An episode's publish date is inferred from its slot in the weekly
@@ -174,6 +187,8 @@ The pre-recording and Notion integration work is tracked in
 | `buffer.apiKey`      | unset                         | Buffer API key (create one at publish.buffer.com/settings/api) for scheduling clip posts. **Local config only.** `BUFFER_API_KEY` in the environment works as a fallback. |
 | `notion.episodesDatabaseId` | unset                 | Notion Episodes database used by the pre-record picker.                                                                                                                   |
 | `notion.apiKey`      | unset                         | Read-only Notion integration token. **Local config only.** `NOTION_TOKEN` or `CLAUDE_NOTION_KEY` in the environment works as a fallback.                                  |
+| `todoist.apiKey`     | unset                         | Todoist API token for episode projects. **Local config only.** `TODOIST_API_TOKEN` in the environment works as a fallback.                                                   |
+| `todoist.parentProjectId` | `6CrfwXmjv5WhFGrw` | Parent Todoist project for newly created episode projects. Set to `null` to create them at the top level.                                                           |
 
 Secrets go in `postprocess.config.local.json` (gitignored — the main config is committed
 to a public repo). It is deep-merged over the main config:
@@ -181,7 +196,11 @@ to a public repo). It is deep-merged over the main config:
 ```json
 {
   "llm": { "apiKey": "your-gemini-key" },
-  "notion": { "apiKey": "your-notion-integration-token" }
+  "notion": { "apiKey": "your-notion-integration-token" },
+  "todoist": {
+    "apiKey": "your-todoist-api-token",
+    "parentProjectId": "6CrfwXmjv5WhFGrw"
+  }
 }
 ```
 
@@ -212,6 +231,12 @@ Persistent per-chapter image overrides live in `data/chapter-image-overrides.jso
 the images in `.cache/postprocess/manual-images/`. Everything else under
 `.cache/postprocess/` is scratch, pruned automatically; deleting it by hand is safe
 apart from `manual-images/`.
+
+The Todoist task template is the editable data file
+`scripts/postprocess/todoist-template.json`. Task names, sections, priorities,
+subtask relationships, and relative due-date rules can be changed there without
+changing application code. Omit a task's `priority` to use Todoist's default
+no-priority level; explicit priorities must be integers from 1 to 4.
 
 ## Tests
 

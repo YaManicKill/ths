@@ -27,6 +27,7 @@ test("listEpisodeSourceFolders reports each coded folder with its input files", 
       "GOTY - Chapter info.txt",
       "readme.md",
     ],
+    "12-26 - GOTY 2026/Recordings/Zoom folder": ["raw-recording.wav"],
     "13-01 - Upcoming 2027": ["Upcoming.md"],
     "12-27 - Nothing Yet": [],
     "Not An Episode": ["notes.md"],
@@ -48,6 +49,7 @@ test("listEpisodeSourceFolders reports each coded folder with its input files", 
   assert.equal(path.basename(goty.transcriptMdPath), "GOTY.md");
   assert.equal(path.basename(goty.transcriptVttPath), "GOTY.vtt");
   assert.equal(goty.hasChapterInfo, true);
+  assert.equal(goty.hasRecordingAudio, true);
 
   const upcoming = episodes.find((episode) => episode.code === "13-01");
   assert.equal(upcoming.mp3Path, null);
@@ -58,6 +60,7 @@ test("listEpisodeSourceFolders reports each coded folder with its input files", 
   assert.equal(empty.mp3Path, null);
   assert.equal(empty.transcriptMdPath, null);
   assert.equal(empty.transcriptVttPath, null);
+  assert.equal(empty.hasRecordingAudio, false);
 
   // A nested folder is found, and non-coded folders are ignored.
   const old = episodes.find((episode) => episode.code === "12-01");

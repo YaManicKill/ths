@@ -308,6 +308,16 @@ section {
   background: rgba(248, 113, 113, 0.12);
 }
 
+.episode-pick-status.prepped {
+  color: #fb923c;
+  background: rgba(251, 146, 60, 0.12);
+}
+
+.episode-pick-status.recorded {
+  color: #60a5fa;
+  background: rgba(96, 165, 250, 0.12);
+}
+
 #tab-bar {
   display: flex;
   gap: 6px;
@@ -363,6 +373,13 @@ section {
 
 .prep-folder-action-note.error {
   color: #f87171;
+}
+
+.prep-todoist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* The active-tab styling already says which tab was clicked; the focus ring only
