@@ -115,6 +115,14 @@ function slugify(input) {
     .slice(0, 100);
 }
 
+function sanitizeEpisodeFolderSubject(subject) {
+  return subject
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .trim();
+}
+
 function parseDataUrl(dataUrl) {
   const match =
     /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(
@@ -2384,6 +2392,126 @@ function startServer({
       return;
     }
 
+    if (req.method === "POST" && pathname === "/api/prep/create-drive-folder") {
+      let payload;
+      try {
+        const body = await readRequestBody(req);
+        payload = JSON.parse(body || "{}");
+      } catch (error) {
+        sendJson(res, 400, { success: false, error: error.message });
+        return;
+      }
+
+      const code = typeof payload.code === "string" ? payload.code.trim() : "";
+      const subject =
+        typeof payload.subject === "string" ? payload.subject.trim() : "";
+      if (!/^\d{2}-\d{2}$/.test(code)) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode code must use the SS-EE format",
+        });
+        return;
+      }
+      if (!subject) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode subject is required",
+        });
+        return;
+      }
+
+      const safeSubject = sanitizeEpisodeFolderSubject(subject);
+      if (
+        !safeSubject ||
+        safeSubject === "." ||
+        safeSubject === ".." ||
+        path.basename(safeSubject) !== safeSubject
+      ) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode subject does not contain a safe folder name",
+        });
+        return;
+      }
+
+      try {
+        const config = loadPostprocessConfig(repoRoot);
+        const episodesRoot = path.resolve(expandHome(config.episodesRoot));
+        let entries = [];
+        try {
+          const rootStat = fs.statSync(episodesRoot);
+          if (!rootStat.isDirectory()) {
+            throw new Error(`Episodes root is not a directory: ${episodesRoot}`);
+          }
+          entries = fs.readdirSync(episodesRoot, { withFileTypes: true });
+        } catch (error) {
+          if (error.code !== "ENOENT") {
+            throw error;
+          }
+        }
+
+        const codePrefix = new RegExp(`^${code}(?:\\s*[-–—]\\s*|\\s*$)`);
+        const existingFolder = entries.find(
+          (entry) => entry.isDirectory() && codePrefix.test(entry.name),
+        );
+        if (existingFolder) {
+          const folderPath = path.join(episodesRoot, existingFolder.name);
+          sendJson(res, 409, {
+            success: false,
+            error: `An episode folder already exists for ${code}`,
+            folderPath,
+          });
+          return;
+        }
+
+        const folderName = `${code} - ${safeSubject}`;
+        const folderPath = path.resolve(episodesRoot, folderName);
+        if (path.dirname(folderPath) !== episodesRoot) {
+          sendJson(res, 400, {
+            success: false,
+            error: "Episode subject does not produce a safe folder path",
+          });
+          return;
+        }
+
+        fs.mkdirSync(episodesRoot, { recursive: true });
+        try {
+          fs.mkdirSync(folderPath);
+        } catch (error) {
+          if (error.code === "EEXIST") {
+            sendJson(res, 409, {
+              success: false,
+              error: `An episode folder already exists for ${code}`,
+              folderPath,
+            });
+            return;
+          }
+          throw error;
+        }
+
+        try {
+          fs.mkdirSync(path.join(folderPath, "Recordings"));
+        } catch (error) {
+          try {
+            fs.rmdirSync(folderPath);
+          } catch (cleanupError) {
+            error.message += `; the incomplete folder could not be removed at ${folderPath}: ${cleanupError.message}`;
+          }
+          throw error;
+        }
+
+        sendJson(res, 201, {
+          success: true,
+          code,
+          folderPath,
+          recordingsPath: path.join(folderPath, "Recordings"),
+        });
+      } catch (error) {
+        sendJson(res, 500, { success: false, error: error.message });
+      }
+      return;
+    }
+
     // Notion is authoritative for planned episodes; local Drive/repository state
     // enriches each row. When Notion is unavailable, preserve the folder-only list
     // and explain that unrecorded episodes cannot be shown.
@@ -2573,6 +2701,7 @@ function startServer({
             hosts: notionEpisode?.hosts || [],
             notionUrl: notionEpisode?.notionUrl || null,
             googleDriveUrl: notionEpisode?.googleDriveUrl || null,
+            notionBacked: Boolean(notionEpisode),
             folderExists: Boolean(source),
             folderPath: source?.folderPath || null,
             mp3Path: source?.mp3Path || null,

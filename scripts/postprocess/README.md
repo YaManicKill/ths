@@ -49,11 +49,15 @@ episode title, burned-in subtitles and a progress bar.
   Social Posts pressed, clips scheduled - a recent release missing a step shows
   "Live - missing: ..." instead). Generated and in-progress episodes show their
   progress; episodes without a local folder show "Not prepped", and folders without
-  source files show what's missing. Rows become loadable once the MP3 and both
-  transcripts exist. If Notion is not configured or temporarily unavailable, the
-  picker visibly falls back to local Drive folders only; authentication and schema
-  errors are shown rather than hidden. Loading a ready episode also checks out its
-  branch when that is safe: the tree is clean and the branch carries unmerged work.
+  source files show what's missing. Notion episodes can be selected before recording
+  to review their details in Prep; Generation, Clips, Social, and Publish remain
+  disabled until the MP3 and both transcripts exist. If Notion is not configured or
+  temporarily unavailable, the picker visibly falls back to local Drive folders only;
+  authentication and schema errors are shown rather than hidden. Loading a ready
+  episode also checks out its branch when that is safe: the tree is clean and the
+  branch carries unmerged work.
+  Prep can create the episode folder and `Recordings/` inside the configured,
+  locally synced Episodes root; it does not create or share a folder through Drive.
   The browser renders its cached Notion list immediately and refreshes it in the
   background; when there is no cache, the preselected current episode is shown while
   Notion loads. An episode's publish date is inferred from its slot in the weekly

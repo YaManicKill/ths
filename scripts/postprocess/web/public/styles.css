@@ -253,7 +253,11 @@ section {
   cursor: pointer;
 }
 
-.episode-pick-row.loadable:hover {
+.episode-pick-row.selectable {
+  cursor: pointer;
+}
+
+.episode-pick-row.selectable:hover {
   background: rgba(148, 163, 184, 0.12);
 }
 
@@ -324,6 +328,41 @@ section {
 .tab-button:hover {
   color: var(--ink);
   filter: none;
+}
+
+.tab-button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.tab-button:disabled:hover {
+  color: var(--muted);
+}
+
+.prep-details-grid {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 1rem 0;
+}
+
+.prep-details-grid dt {
+  color: var(--muted);
+}
+
+.prep-details-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.prep-folder-action-note {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.prep-folder-action-note.error {
+  color: #f87171;
 }
 
 /* The active-tab styling already says which tab was clicked; the focus ring only

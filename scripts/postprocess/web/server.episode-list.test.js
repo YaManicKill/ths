@@ -155,6 +155,7 @@ async function main() {
   assert.equal(response.body.episodes[2].status.label, "No files yet");
   assert.equal(response.body.episodes[3].status.label, "Not prepped");
   assert.equal(response.body.episodes[3].folderExists, false);
+  assert.equal(response.body.episodes[3].notionBacked, true);
   assert.equal(
     response.body.episodes[3].notionUrl,
     "https://notion.example/13-03",
@@ -176,6 +177,7 @@ async function main() {
     fallback.body.episodes.map((episode) => episode.code),
     ["13-01"],
   );
+  assert.equal(fallback.body.episodes[0].notionBacked, false);
 
   const authError = await requestEpisodeList({
     repoRoot: offlineRepo.repoRoot,

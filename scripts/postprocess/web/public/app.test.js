@@ -11,6 +11,17 @@ for (const id of [
   "clips-tab-status-detail",
   "buffer-schedule-summary",
   "episode-picker-notice",
+  "tab-button-prep",
+  "tab-prep",
+  "prep-episode-code",
+  "prep-episode-subject",
+  "prep-release-date",
+  "prep-record-date",
+  "prep-hosts",
+  "prep-folder-status",
+  "prep-notion-link",
+  "create-drive-folder-button",
+  "prep-folder-action-note",
 ]) {
   assert.match(clipsMarkup, new RegExp(`id="${id}"`), `${id} must exist in the UI`);
 }
@@ -37,8 +48,14 @@ function loadApp({
       checked: false,
       disabled: false,
       type: "text",
-      addEventListener() {},
+      listeners: {},
+      addEventListener(name, listener) {
+        this.listeners[name] = listener;
+      },
       removeEventListener() {},
+      setAttribute(name, value) {
+        this[name] = value;
+      },
       querySelector() {
         return null;
       },
@@ -47,7 +64,9 @@ function loadApp({
         return child;
       },
       remove() {},
-      click() {},
+      click() {
+        return this.listeners.click?.();
+      },
       elements: {
         namedItem(name) {
           if (!Object.hasOwn(formValues, name)) {
@@ -107,6 +126,7 @@ function loadApp({
       removeItem: (key) => storage.delete(key),
     },
     navigator: {},
+    URL,
     // Any network call would be a bug in this test: nothing here should reach the server.
     fetch:
       fetchImpl ||
@@ -746,5 +766,276 @@ testEpisodePickerUsesCacheAndShowsCurrentDuringRefresh()
   .then(() => console.log("episode picker cache tests passed"))
   .catch((error) => {
     console.error("episode picker cache tests failed:", error);
+    process.exitCode = 1;
+  });
+
+async function testUnrecordedEpisodeUsesPrepAndGatesOtherTabs() {
+  const episode = {
+    code: "13-03",
+    name: "Upcoming with no folder",
+    subject: "A useful conversation",
+    releaseDate: "2026-12-23",
+    recordDate: "2026-12-17",
+    hosts: ["Alex", "Sam"],
+    notionUrl: "https://www.notion.so/theshow/episode-1303",
+    notionBacked: true,
+    folderExists: false,
+    mp3Path: null,
+    transcriptMdPath: null,
+    transcriptVttPath: null,
+    status: { kind: "ready", label: "Not prepped" },
+  };
+  const createdFolderPath = "/drive/13-03 - A useful conversation";
+  let createRequest = null;
+  let episodes = [episode];
+  const { context, document } = loadApp({
+    formValues: {
+      mp3Path: "",
+      transcriptMdPath: "",
+      transcriptVttPath: "",
+    },
+    fetchImpl: async (url, options = {}) => {
+      if (url === "/api/prep/create-drive-folder") {
+        createRequest = JSON.parse(options.body);
+        episodes = [
+          {
+            ...episode,
+            folderExists: true,
+            folderPath: createdFolderPath,
+            status: { kind: "error", label: "No files yet" },
+          },
+        ];
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            success: true,
+            folderPath: createdFolderPath,
+          }),
+        };
+      }
+      if (url !== "/api/episode-list") {
+        throw new Error(`unexpected request: ${url}`);
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          source: "notion",
+          episodes,
+        }),
+      };
+    },
+  });
+  await context.refreshEpisodePicker();
+  const row = document.getElementById("episode-picker-list").children[0];
+  assert.ok(row.className.includes("selectable"));
+  row.click();
+  assert.equal(document.getElementById("tab-prep").style.display, "block");
+  assert.equal(document.getElementById("tab-generation").style.display, "none");
+  assert.equal(document.getElementById("tab-button-generation").disabled, true);
+  assert.equal(document.getElementById("tab-button-clips").disabled, true);
+  assert.equal(document.getElementById("tab-button-social").disabled, true);
+  assert.equal(document.getElementById("tab-button-publish").disabled, true);
+  assert.equal(document.getElementById("prep-episode-code").textContent, "13-03");
+  assert.equal(
+    document.getElementById("prep-episode-subject").textContent,
+    "A useful conversation",
+  );
+  assert.equal(document.getElementById("prep-release-date").textContent, "23 December 2026");
+  assert.equal(document.getElementById("prep-record-date").textContent, "17 December 2026");
+  assert.equal(document.getElementById("prep-hosts").textContent, "Alex, Sam");
+  assert.equal(
+    document.getElementById("prep-folder-status").textContent,
+    "No local Drive-synced folder yet",
+  );
+  assert.equal(
+    document.getElementById("prep-notion-link").href,
+    episode.notionUrl,
+  );
+  const createFolderButton = document.getElementById(
+    "create-drive-folder-button",
+  );
+  assert.equal(createFolderButton.disabled, false);
+  await createFolderButton.click();
+  assert.deepEqual(createRequest, {
+    code: episode.code,
+    subject: episode.subject,
+  });
+  assert.ok(
+    document.getElementById("prep-folder-status").textContent.includes(
+      createdFolderPath,
+    ),
+  );
+  assert.ok(
+    collectText(document.getElementById("episode-picker-list").children[0]).includes(
+      "No files yet",
+    ),
+    "the episode picker should refresh after folder creation",
+  );
+  assert.equal(createFolderButton.disabled, true);
+  assert.ok(
+    document
+      .getElementById("prep-folder-action-note")
+      .textContent.includes(createdFolderPath),
+  );
+  context.setActiveTab("generation");
+  assert.equal(
+    document.getElementById("tab-prep").style.display,
+    "block",
+    "programmatic tab changes must not bypass file readiness",
+  );
+
+  const readyEpisode = {
+    ...episode,
+    folderExists: true,
+    folderPath: "/drive/13-03 - A useful conversation",
+    mp3Path: "/drive/ths-13-03.mp3",
+    transcriptMdPath: "/drive/ths-13-03.md",
+    transcriptVttPath: "/drive/ths-13-03.vtt",
+    status: { kind: "ready", label: "Not started" },
+  };
+  episodes = [readyEpisode];
+  await context.refreshEpisodePicker();
+  const refreshedRow = document.getElementById("episode-picker-list").children[0];
+  assert.ok(refreshedRow.className.includes("selectable"));
+  assert.ok(
+    !refreshedRow.className.includes("current"),
+    "newly ready files should let the selected Prep episode load",
+  );
+  refreshedRow.click();
+  assert.equal(document.getElementById("tab-generation").style.display, "block");
+  assert.equal(
+    document.getElementById("tab-button-generation").disabled,
+    false,
+  );
+}
+
+async function testReadyEpisodeDefaultsToGeneration() {
+  const { context, document } = loadApp({
+    formValues: {
+      mp3Path: "",
+      transcriptMdPath: "",
+      transcriptVttPath: "",
+    },
+    fetchImpl: async (url) => {
+      if (url === "/api/discover") {
+        return { ok: false, status: 500 };
+      }
+      if (url === "/api/episode-list") {
+        return {
+          ok: true,
+          json: async () => ({ success: true, source: "notion", episodes: [] }),
+        };
+      }
+      throw new Error("not used");
+    },
+  });
+  const episode = {
+    code: "13-04",
+    name: "Ready episode",
+    subject: "Ready episode",
+    notionBacked: true,
+    folderExists: true,
+    mp3Path: "/drive/ths-13-04.mp3",
+    transcriptMdPath: "/drive/ths-13-04.md",
+    transcriptVttPath: "/drive/ths-13-04.vtt",
+    status: { kind: "ready", label: "Not started" },
+  };
+
+  await context.loadEpisodeFromPicker(episode);
+  assert.equal(
+    document.getElementById("tab-generation").style.display,
+    "block",
+  );
+  for (const id of [
+    "tab-button-generation",
+    "tab-button-clips",
+    "tab-button-social",
+    "tab-button-publish",
+  ]) {
+    assert.equal(document.getElementById(id).disabled, false);
+  }
+}
+
+async function testStaleDiscoveryCannotReplacePrepSelection() {
+  let resolveDiscovery;
+  const discoveryResponse = new Promise((resolve) => {
+    resolveDiscovery = resolve;
+  });
+  const { context, document } = loadApp({
+    formValues: {
+      mp3Path: "/old/ths-13-02.mp3",
+      transcriptMdPath: "/old/ths-13-02.md",
+      transcriptVttPath: "/old/ths-13-02.vtt",
+      episodeTitle: "Old episode",
+      mainTopic: "",
+      description: "",
+      publishDate: "",
+    },
+    fetchImpl: (url) => {
+      if (url === "/api/discover") {
+        return discoveryResponse;
+      }
+      if (url === "/api/episode-list") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, source: "notion", episodes: [] }),
+        });
+      }
+      return Promise.reject(new Error("not used"));
+    },
+  });
+  const selectedEpisode = {
+    code: "13-03",
+    name: "Upcoming episode",
+    subject: "New prep selection",
+    notionBacked: true,
+    folderExists: false,
+    status: { kind: "ready", label: "Not prepped" },
+  };
+
+  context.loadEpisodeFromPicker(selectedEpisode);
+  const eventBytes = new TextEncoder().encode(
+    `${JSON.stringify({
+      type: "result",
+      success: true,
+      discovered: { episodeTitle: "Stale old title" },
+    })}\n`,
+  );
+  let sent = false;
+  resolveDiscovery({
+    ok: true,
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (sent) {
+            return { done: true };
+          }
+          sent = true;
+          return { done: false, value: eventBytes };
+        },
+      }),
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    document.getElementById("tab-prep").style.display,
+    "block",
+  );
+  assert.equal(
+    context.document.getElementById("run-form").elements.namedItem("episodeTitle").value,
+    "New prep selection",
+  );
+}
+
+Promise.all([
+  testUnrecordedEpisodeUsesPrepAndGatesOtherTabs(),
+  testReadyEpisodeDefaultsToGeneration(),
+  testStaleDiscoveryCannotReplacePrepSelection(),
+])
+  .then(() => console.log("episode preparation tab tests passed"))
+  .catch((error) => {
+    console.error("episode preparation tab tests failed:", error);
     process.exitCode = 1;
   });

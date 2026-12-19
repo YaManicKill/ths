@@ -24,6 +24,9 @@
       </details>
 
       <nav id="tab-bar">
+        <button type="button" id="tab-button-prep" class="tab-button">
+          Prep
+        </button>
         <button type="button" id="tab-button-generation" class="tab-button">
           Generation
         </button>
@@ -37,6 +40,48 @@
           Publish
         </button>
       </nav>
+
+      <div id="tab-prep" class="tab-panel" style="display: none">
+        <section>
+          <h2>Episode Prep</h2>
+          <p id="prep-empty-note" class="tab-blurb">
+            Select a planned episode to review its preparation details.
+          </p>
+          <div id="prep-episode-details" style="display: none">
+            <h3>
+              <span id="prep-episode-code"></span>
+              <span id="prep-episode-subject"></span>
+            </h3>
+            <dl class="prep-details-grid">
+              <dt>Release date</dt>
+              <dd id="prep-release-date"></dd>
+              <dt>Record date</dt>
+              <dd id="prep-record-date"></dd>
+              <dt>Hosts</dt>
+              <dd id="prep-hosts"></dd>
+              <dt>Local Drive folder</dt>
+              <dd id="prep-folder-status"></dd>
+            </dl>
+            <button type="button" id="create-drive-folder-button">
+              Create Google Drive Sync Folder
+            </button>
+            <p
+              id="prep-folder-action-note"
+              class="prep-folder-action-note"
+              role="status"
+              hidden
+            ></p>
+            <a
+              id="prep-notion-link"
+              href=""
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+              >Open in Notion</a
+            >
+          </div>
+        </section>
+      </div>
 
       <div id="tab-generation" class="tab-panel">
         <section>

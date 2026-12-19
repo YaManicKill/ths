@@ -101,6 +101,7 @@ let activeVideoEpisodeDir = null;
 let activeVideoStatusPoll = null;
 let activeClipEpisodeDir = null;
 let activeClipStatusPoll = null;
+let episodeSelectionVersion = 0;
 let isGeneratingClips = false;
 let isVideoRenderInProgress = false;
 // True only while the /api/run request itself is outstanding: the run rewrites the MP3
@@ -2637,6 +2638,7 @@ async function runDiscovery() {
     return;
   }
 
+  const selectionVersion = episodeSelectionVersion;
   resetStatus();
   isDiscovering = true;
   currentTranscriptFindings = [];
@@ -2647,8 +2649,15 @@ async function runDiscovery() {
 
   try {
     const result = await postWithProgress("/api/discover", payload, (msg) => {
-      addStatus(`• ${msg}`);
+      if (selectionVersion === episodeSelectionVersion) {
+        addStatus(`• ${msg}`);
+      }
     });
+
+    if (selectionVersion !== episodeSelectionVersion) {
+      stopDiscoverSpinner("Discovery ignored because a different episode was selected");
+      return;
+    }
 
     stopDiscoverSpinner("✓ Discovery complete");
 
@@ -2809,8 +2818,12 @@ async function runDiscovery() {
       previewSection.style.display = "block";
     }
   } catch (error) {
-    stopDiscoverSpinner();
-    addStatus(`❌ Request failed: ${error.message}`);
+    if (selectionVersion === episodeSelectionVersion) {
+      stopDiscoverSpinner();
+      addStatus(`❌ Request failed: ${error.message}`);
+    } else {
+      stopDiscoverSpinner("Discovery ignored because a different episode was selected");
+    }
   } finally {
     isDiscovering = false;
     if (pendingDiscovery) {
@@ -2844,6 +2857,17 @@ form.addEventListener("submit", async (event) => {
     }
   },
 );
+
+["mp3Path", "transcriptMdPath", "transcriptVttPath"].forEach((name) => {
+  const input = form.elements.namedItem(name);
+  if (input) {
+    input.addEventListener("change", () => {
+      if (!updateEpisodeTabAvailability()) {
+        setActiveTab("prep");
+      }
+    });
+  }
+});
 
 ["episodeTitle", "description", "mainTopic", "publishDate"].forEach((name) => {
   const input = form.elements.namedItem(name);
@@ -3817,27 +3841,226 @@ bufferScheduleButton.addEventListener("click", async () => {
 
 const TAB_STORAGE_KEY = "ths-postprocess-active-tab";
 const tabPanels = {
+  prep: document.getElementById("tab-prep"),
   generation: document.getElementById("tab-generation"),
   clips: document.getElementById("tab-clips"),
   social: document.getElementById("tab-social"),
   publish: document.getElementById("tab-publish"),
 };
 const tabButtons = {
+  prep: document.getElementById("tab-button-prep"),
   generation: document.getElementById("tab-button-generation"),
   clips: document.getElementById("tab-button-clips"),
   social: document.getElementById("tab-button-social"),
   publish: document.getElementById("tab-button-publish"),
 };
+const prepEmptyNote = document.getElementById("prep-empty-note");
+const prepEpisodeDetails = document.getElementById("prep-episode-details");
+const prepEpisodeCode = document.getElementById("prep-episode-code");
+const prepEpisodeSubject = document.getElementById("prep-episode-subject");
+const prepReleaseDate = document.getElementById("prep-release-date");
+const prepRecordDate = document.getElementById("prep-record-date");
+const prepHosts = document.getElementById("prep-hosts");
+const prepFolderStatus = document.getElementById("prep-folder-status");
+const prepNotionLink = document.getElementById("prep-notion-link");
+const createDriveFolderButton = document.getElementById(
+  "create-drive-folder-button",
+);
+const prepFolderActionNote = document.getElementById(
+  "prep-folder-action-note",
+);
+let isCreatingDriveFolder = false;
 const statusDock = document.getElementById("status-dock");
 const statusDockHeader = document.getElementById("status-dock-header");
 const statusDockToggle = document.getElementById("status-dock-toggle");
 
+function hasEpisodeSourceFiles() {
+  return [
+    "mp3Path",
+    "transcriptMdPath",
+    "transcriptVttPath",
+  ].every((name) =>
+    String(form.elements.namedItem(name)?.value || "").trim(),
+  );
+}
+
+function updateEpisodeTabAvailability() {
+  const sourceFilesReady = hasEpisodeSourceFiles();
+  for (const key of ["generation", "clips", "social", "publish"]) {
+    const button = tabButtons[key];
+    button.disabled = !sourceFilesReady;
+    button.title = sourceFilesReady
+      ? ""
+      : "Available when the MP3 and both transcripts are present";
+    button.setAttribute("aria-disabled", String(!sourceFilesReady));
+  }
+  return sourceFilesReady;
+}
+
+function formatPrepDate(value) {
+  const text = String(value || "").trim();
+  if (!text) {
+    return "Not set";
+  }
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const date = dateOnly
+    ? new Date(
+        Number(dateOnly[1]),
+        Number(dateOnly[2]) - 1,
+        Number(dateOnly[3]),
+        12,
+      )
+    : new Date(text);
+  return Number.isNaN(date.getTime())
+    ? text
+    : date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+}
+
+function renderPrepTab() {
+  if (!selectedPickerEpisode) {
+    prepEmptyNote.style.display = "block";
+    prepEpisodeDetails.style.display = "none";
+    prepNotionLink.hidden = true;
+    syncPrepFolderAction();
+    return;
+  }
+
+  const episode = selectedPickerEpisode;
+  prepEmptyNote.style.display = "none";
+  prepEpisodeDetails.style.display = "block";
+  prepEpisodeCode.textContent = episode.code || "";
+  prepEpisodeSubject.textContent = episode.subject || episode.name || "";
+  prepReleaseDate.textContent = formatPrepDate(episode.releaseDate);
+  prepRecordDate.textContent = formatPrepDate(episode.recordDate);
+  prepHosts.textContent =
+    Array.isArray(episode.hosts) && episode.hosts.length
+      ? episode.hosts.join(", ")
+      : "Not listed";
+  prepFolderStatus.textContent = episode.folderExists
+    ? `${episode.folderPath || "Local folder exists"}${
+        episode.status?.label ? ` (${episode.status.label})` : ""
+      }`
+    : "No local Drive-synced folder yet";
+
+  let notionUrl = null;
+  try {
+    const url = new URL(String(episode.notionUrl || ""));
+    if (
+      url.protocol === "https:" &&
+      (url.hostname === "notion.so" ||
+        url.hostname.endsWith(".notion.so") ||
+        url.hostname === "notion.site" ||
+        url.hostname.endsWith(".notion.site"))
+    ) {
+      notionUrl = url.href;
+    }
+  } catch {
+    // Hide malformed or non-Notion URLs rather than rendering an unsafe link.
+  }
+  prepNotionLink.href = notionUrl || "";
+  prepNotionLink.hidden = !notionUrl;
+  syncPrepFolderAction();
+}
+
+function syncPrepFolderAction() {
+  createDriveFolderButton.disabled =
+    isCreatingDriveFolder ||
+    !selectedPickerEpisode ||
+    Boolean(selectedPickerEpisode.folderExists);
+  createDriveFolderButton.textContent = isCreatingDriveFolder
+    ? "Creating..."
+    : "Create Google Drive Sync Folder";
+}
+
+async function createDriveSyncFolder() {
+  const episode = selectedPickerEpisode;
+  if (!episode || episode.folderExists || isCreatingDriveFolder) {
+    return;
+  }
+  const selectionVersion = episodeSelectionVersion;
+  const isStillSelected = () =>
+    selectionVersion === episodeSelectionVersion &&
+    selectedPickerEpisode?.code === episode.code;
+
+  isCreatingDriveFolder = true;
+  prepFolderActionNote.hidden = false;
+  prepFolderActionNote.className = "prep-folder-action-note";
+  prepFolderActionNote.textContent = "Creating the local Drive-synced folder...";
+  syncPrepFolderAction();
+
+  try {
+    const response = await fetch("/api/prep/create-drive-folder", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        code: episode.code,
+        subject: episode.subject || episode.name,
+      }),
+    });
+    const body = await response.json();
+    if (!response.ok || !body.success) {
+      if (body.folderPath && isStillSelected()) {
+        selectedPickerEpisode = {
+          ...episode,
+          folderExists: true,
+          folderPath: body.folderPath,
+        };
+        renderPrepTab();
+        renderEpisodePicker();
+        await refreshEpisodePicker();
+      }
+      throw new Error(body.error || "Folder creation failed");
+    }
+    if (typeof body.folderPath !== "string" || !body.folderPath) {
+      throw new Error("Folder creation returned no local path");
+    }
+
+    if (isStillSelected()) {
+      selectedPickerEpisode = {
+        ...episode,
+        folderExists: true,
+        folderPath: body.folderPath,
+      };
+      renderPrepTab();
+      renderEpisodePicker();
+    }
+    await refreshEpisodePicker();
+    if (isStillSelected()) {
+      prepFolderActionNote.hidden = false;
+      prepFolderActionNote.className = "prep-folder-action-note";
+      prepFolderActionNote.textContent = `Created: ${body.folderPath}`;
+    } else {
+      addStatus(`Created Drive Sync Folder for ${episode.code}: ${body.folderPath}`);
+    }
+  } catch (error) {
+    const message = `Could not create the folder for ${episode.code}: ${error.message}`;
+    if (isStillSelected()) {
+      prepFolderActionNote.hidden = false;
+      prepFolderActionNote.className = "prep-folder-action-note error";
+      prepFolderActionNote.textContent = message;
+    } else {
+      addStatus(message);
+    }
+  } finally {
+    isCreatingDriveFolder = false;
+    syncPrepFolderAction();
+  }
+}
+
 function setActiveTab(name) {
-  const tab = tabPanels[name] ? name : "generation";
+  const sourceFilesReady = updateEpisodeTabAvailability();
+  const requestedTab = tabPanels[name] ? name : "generation";
+  const tab =
+    !sourceFilesReady && requestedTab !== "prep" ? "prep" : requestedTab;
   for (const [key, panel] of Object.entries(tabPanels)) {
     const active = key === tab;
     panel.style.display = active ? "block" : "none";
     tabButtons[key].className = active ? "tab-button active" : "tab-button";
+    tabButtons[key].setAttribute("aria-selected", String(active));
   }
   try {
     localStorage.setItem(TAB_STORAGE_KEY, tab);
@@ -3856,7 +4079,12 @@ function setActiveTab(name) {
   if (tab === "publish") {
     renderPublishChecklist();
   }
+  if (tab === "prep") {
+    renderPrepTab();
+  }
 }
+
+createDriveFolderButton.addEventListener("click", createDriveSyncFolder);
 
 for (const [key, button] of Object.entries(tabButtons)) {
   button.addEventListener("click", () => setActiveTab(key));
@@ -5638,6 +5866,7 @@ const episodePickerNotice = document.getElementById("episode-picker-notice");
 
 const EPISODE_PICKER_CACHE_KEY = "ths-postprocess-episode-list-v1";
 let episodePickerEpisodes = [];
+let selectedPickerEpisode = null;
 // The picker presents itself once when the app opens with nothing loaded - but
 // only once, so a deliberate collapse isn't fought by later refreshes.
 let episodePickerAutoOpened = false;
@@ -5684,6 +5913,12 @@ async function refreshEpisodePicker() {
     if (body.source !== "drive" || !episodePickerEpisodes.length) {
       episodePickerEpisodes = body.episodes;
     }
+    if (selectedPickerEpisode) {
+      selectedPickerEpisode =
+        episodePickerEpisodes.find(
+          (episode) => episode.code === selectedPickerEpisode.code,
+        ) || selectedPickerEpisode;
+    }
     if (body.source === "notion") {
       cacheEpisodePicker(body.episodes);
     }
@@ -5698,6 +5933,9 @@ async function refreshEpisodePicker() {
   episodePickerNotice.className = "episode-picker-notice warning";
   episodePickerNotice.hidden = !body.warning;
   renderEpisodePicker();
+  if (selectedPickerEpisode) {
+    renderPrepTab();
+  }
 }
 
 function formatPickerDate(value) {
@@ -5754,7 +5992,11 @@ function renderEpisodePicker() {
     (episode) => episode.mp3Path && episode.mp3Path === currentMp3,
   );
   const currentEpisode =
-    cachedCurrentEpisode || getCurrentEpisodePickerFallback();
+    cachedCurrentEpisode ||
+    episodePickerEpisodes.find(
+      (episode) => episode.code === selectedPickerEpisode?.code,
+    ) ||
+    getCurrentEpisodePickerFallback();
   const displayEpisodes =
     episodePickerEpisodes.length || !currentEpisode
       ? episodePickerEpisodes
@@ -5791,16 +6033,28 @@ function renderEpisodePicker() {
     const loadable = Boolean(
       episode.mp3Path && episode.transcriptMdPath && episode.transcriptVttPath,
     );
-    const isCurrent = episode === currentEpisode;
+    const selectable =
+      loadable ||
+      Boolean(episode.notionBacked || episode.notionUrl || episode.subject);
+    const selectedEpisodeIsPrep =
+      selectedPickerEpisode?.code === episode.code &&
+      !(
+        selectedPickerEpisode.mp3Path &&
+        selectedPickerEpisode.transcriptMdPath &&
+        selectedPickerEpisode.transcriptVttPath
+      );
+    const isCurrent =
+      (episode.mp3Path && episode.mp3Path === currentMp3) ||
+      selectedEpisodeIsPrep;
 
     const row = document.createElement("div");
-    row.className = `episode-pick-row${loadable ? " loadable" : ""}${isCurrent ? " current" : ""}`;
+    row.className = `episode-pick-row${loadable ? " loadable" : ""}${selectable ? " selectable" : ""}${isCurrent ? " current" : ""}`;
     appendEpisodeRowContent(row, episode);
 
-    if (loadable && !isCurrent) {
+    if (selectable && !isCurrent) {
       row.title = `Load ${episode.code} - ${episode.name}`;
       row.addEventListener("click", () => loadEpisodeFromPicker(episode));
-    } else if (!loadable) {
+    } else if (!selectable) {
       row.title = episode.folderExists
         ? "Required source files are missing from the episode folder"
         : "No local Drive folder exists for this episode yet";
@@ -5850,31 +6104,53 @@ function getCurrentEpisodePickerFallback() {
 }
 
 function loadEpisodeFromPicker(episode) {
+  episodeSelectionVersion += 1;
+  selectedPickerEpisode = episode;
   // Pending debounced saves belong to the episode being left; firing them after
   // the paths change would write its edits into the new episode's state.
   clearTimeout(reviewOverridesSaveTimer);
   clearTimeout(socialEditsSaveTimer);
   currentDiscoveryData = null;
+  currentEpisodeDir = "";
+  currentRunResult = null;
+  currentClipSuggestions = [];
+  clipApprovalState = [];
+  isEpisodeGenerated = false;
+  currentMp3Upload = null;
   descriptionRederivePending = false;
   titleSuggestionsPromise = null;
   lastSuggestedTitles = [];
   titleSuggestionsManualOpen = false;
   titleSuggestionsSection.style.display = "none";
+  prepFolderActionNote.hidden = true;
+  prepFolderActionNote.textContent = "";
+  discoverySummarySection.style.display = "none";
+  previewSection.style.display = "none";
+  shownotesLinksSection.style.display = "none";
+  renderClipSuggestions([]);
   setClipGenerationProgressUi(false);
   updateClipsTabSummary();
+  setProcessActionsVisibility();
   // The override fields on screen belong to the old episode too - cleared, so
   // discovery restores the new episode's own saved values instead.
-  setInputValue("episodeTitle", "");
+  setInputValue("episodeTitle", episode.subject || episode.name || "");
   setInputValue("mainTopic", "");
   setInputValue("description", "");
-  setInputValue("publishDate", "");
-  setInputValue("mp3Path", episode.mp3Path);
-  setInputValue("transcriptMdPath", episode.transcriptMdPath);
-  setInputValue("transcriptVttPath", episode.transcriptVttPath);
-  setActiveTab("generation");
+  setInputValue("publishDate", episode.releaseDate || "");
+  setInputValue("mp3Path", episode.mp3Path || "");
+  setInputValue("transcriptMdPath", episode.transcriptMdPath || "");
+  setInputValue("transcriptVttPath", episode.transcriptVttPath || "");
+  updateEpisodeTabAvailability();
   episodePickerSection.open = false;
   renderEpisodePicker();
-  runDiscovery();
+  if (hasEpisodeSourceFiles()) {
+    setActiveTab("generation");
+    return runDiscovery();
+  }
+  setActiveTab("prep");
+  addStatus(
+    `${episode.code} selected. Generation, Clips, Social, and Publish will be available when the MP3 and both transcripts are present.`,
+  );
 }
 
 // Coming back to the window usually means files were just exported or another
