@@ -115,7 +115,9 @@ episode title, burned-in subtitles and a progress bar.
   ticked Buffer channel. Buffer owns the schedule from there — nothing needs to be
   running locally when the posts publish. What was scheduled (including each video's
   Spaces URL, for later cleanup) is recorded in the episode state, and booked clips
-  start unticked so a revisit can't double-post.
+  start unticked so a revisit can't double-post. The Clips tab summarizes partial or
+  complete scheduling; once every rendered clip is scheduled, both detail sections
+  stay collapsed but can still be reopened.
 - Suggestions, links, unapplied fixes and run/job status all live in the episode's
   `postprocess-state.json` and are restored after a refresh or restart — including
   review-phase edits (title, topic, description, links), which save as you type, so

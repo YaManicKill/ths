@@ -3,6 +3,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
+const clipsMarkup = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+for (const id of [
+  "clips-tab-blurb",
+  "clips-tab-status",
+  "clips-tab-status-title",
+  "clips-tab-status-detail",
+  "buffer-schedule-summary",
+]) {
+  assert.match(clipsMarkup, new RegExp(`id="${id}"`), `${id} must exist in the UI`);
+}
+
 // app.js is a plain browser script, so load it into a stubbed DOM and reach in at the
 // status-log helpers. Enough of the environment is faked for the top-level code to run.
 function loadApp() {
@@ -221,6 +232,7 @@ assert.ok(
 // Clip generation progress hides suggestions and shows progress panel + percent.
 const {
   setClipGenerationProgressUi,
+  updateClipsTabSummary,
   formatPublishClipsState,
   maybeOfferTitleSuggestions,
 } = context;
@@ -314,5 +326,60 @@ const titleSuggestionsSection = document.getElementById(
 );
 maybeOfferTitleSuggestions("Wholesome Snack");
 assert.equal(titleSuggestionsSection.style.display, "none");
+
+// Clips tab completion banner and Buffer summary reflect rendered/scheduled state.
+const clipsTabStatus = document.getElementById("clips-tab-status");
+const clipsTabStatusTitle = document.getElementById("clips-tab-status-title");
+const clipsTabStatusDetail = document.getElementById("clips-tab-status-detail");
+const clipsTabBlurb = document.getElementById("clips-tab-blurb");
+const bufferScheduleSummary = document.getElementById(
+  "buffer-schedule-summary",
+);
+
+updateClipsTabSummary({
+  outputs: [
+    { outputPath: "/clips/a.mp4" },
+    { outputPath: "/clips/b.mp4" },
+  ],
+  schedule: [],
+});
+assert.equal(clipsTabStatus.style.display, "none");
+assert.equal(
+  bufferScheduleSummary.textContent,
+  "Schedule Clips on Buffer (2 ready)",
+);
+
+updateClipsTabSummary({
+  outputs: [
+    { outputPath: "/clips/a.mp4" },
+    { outputPath: "/clips/b.mp4" },
+  ],
+  schedule: [
+    { fileName: "a.mp4", dueAt: "2026-12-10T19:00:00.000Z" },
+    { fileName: "obsolete.mp4", dueAt: "2026-12-11T19:00:00.000Z" },
+  ],
+});
+assert.equal(clipsTabStatus.style.display, "block");
+assert.equal(clipsTabBlurb.style.display, "none");
+assert.ok(
+  clipsTabStatusTitle.textContent.includes("1 of 2 clips scheduled on Buffer"),
+);
+assert.ok(
+  clipsTabStatusDetail.textContent.includes("1 clip still ready to schedule"),
+);
+assert.ok(bufferScheduleSummary.textContent.includes("✓ 1/2 scheduled"));
+
+updateClipsTabSummary({
+  outputs: [
+    { outputPath: "/clips/a.mp4" },
+    { outputPath: "/clips/b.mp4" },
+  ],
+  schedule: [
+    { fileName: "a.mp4", dueAt: "2026-12-10T19:00:00.000Z" },
+    { fileName: "b.mp4", dueAt: "2026-12-11T19:00:00.000Z" },
+  ],
+});
+assert.ok(clipsTabStatusTitle.textContent.includes("All 2 clips scheduled"));
+assert.ok(bufferScheduleSummary.textContent.includes("✓ 2/2 scheduled"));
 
 console.log("clip card test passed");

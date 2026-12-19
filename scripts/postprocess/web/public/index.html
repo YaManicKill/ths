@@ -198,10 +198,20 @@
       </div>
 
       <div id="tab-clips" class="tab-panel" style="display: none">
-        <p class="tab-blurb">
+        <p id="clips-tab-blurb" class="tab-blurb">
           Pick, trim and render clip videos, then schedule them on Buffer.
           Suggestions appear once an episode has been discovered and analysed.
         </p>
+        <div
+          id="clips-tab-status"
+          class="clip-completion-status"
+          role="status"
+          aria-live="polite"
+          style="display: none"
+        >
+          <strong id="clips-tab-status-title"></strong>
+          <div id="clips-tab-status-detail"></div>
+        </div>
 
         <div
           id="clip-generation-progress"
@@ -299,7 +309,10 @@
         <section id="buffer-schedule-section" style="display: none">
           <details>
             <summary style="cursor: pointer">
-              <h2 style="display: inline; margin: 0">
+              <h2
+                id="buffer-schedule-summary"
+                style="display: inline; margin: 0"
+              >
                 Schedule Clips on Buffer
               </h2>
             </summary>

@@ -75,8 +75,15 @@ const moreTitleSuggestionsButton = document.getElementById(
 
 let currentDiscoveryData = null;
 let currentEpisodeDir = "";
+const clipsTabBlurb = document.getElementById("clips-tab-blurb");
+const clipsTabStatus = document.getElementById("clips-tab-status");
+const clipsTabStatusTitle = document.getElementById("clips-tab-status-title");
+const clipsTabStatusDetail = document.getElementById("clips-tab-status-detail");
 const bufferScheduleSection = document.getElementById(
   "buffer-schedule-section",
+);
+const bufferScheduleSummary = document.getElementById(
+  "buffer-schedule-summary",
 );
 const bufferScheduleNote = document.getElementById("buffer-schedule-note");
 const bufferChannelList = document.getElementById("buffer-channel-list");
@@ -1875,6 +1882,8 @@ function setClipGenerationProgressUi(active, clip = null) {
 
   clipGenerationProgress.style.display = "block";
   cancelClipsButton.style.display = "inline-block";
+  clipsTabStatus.style.display = "none";
+  clipsTabBlurb.style.display = "";
   clipSuggestionsSection.style.display = "none";
   bufferScheduleSection.style.display = "none";
 
@@ -3414,9 +3423,62 @@ function formatScheduledDue(dueAt) {
   }
 }
 
+function clipOutputFileName(output) {
+  return String(output.outputPath || "")
+    .split(/[\\/]/)
+    .pop() || "";
+}
+
+function updateClipsTabSummary({ outputs = [], schedule = [] } = {}) {
+  if (isClipGenerationActiveForCurrentEpisode() || outputs.length === 0) {
+    clipsTabStatus.style.display = "none";
+    clipsTabBlurb.style.display = "";
+    bufferScheduleSummary.textContent = "Schedule Clips on Buffer";
+    return;
+  }
+
+  const scheduledByFile = new Map(
+    schedule.map((entry) => [entry.fileName, entry]),
+  );
+  const scheduledClips = outputs
+    .map((output) => scheduledByFile.get(clipOutputFileName(output)))
+    .filter(Boolean);
+  const scheduledCount = scheduledClips.length;
+  if (scheduledCount > 0) {
+    const lastDue = scheduledClips
+      .map((entry) => entry.dueAt)
+      .filter(Boolean)
+      .sort()
+      .at(-1);
+    const allScheduled = scheduledCount === outputs.length;
+    const remaining = outputs.length - scheduledCount;
+    clipsTabBlurb.style.display = "none";
+    clipsTabStatus.style.display = "block";
+    clipsTabStatusTitle.textContent = allScheduled
+      ? `✓ All ${outputs.length} clips scheduled on Buffer`
+      : `${scheduledCount} of ${outputs.length} clips scheduled on Buffer`;
+    clipsTabStatusDetail.textContent = allScheduled
+      ? lastDue
+        ? `Scheduled through ${formatScheduledDue(lastDue)}. Expand a section below to review or add more posts.`
+        : "Expand a section below to review or add more posts."
+      : `${remaining} clip${remaining === 1 ? "" : "s"} still ready to schedule${
+          lastDue ? `; scheduled through ${formatScheduledDue(lastDue)}` : ""
+        }.`;
+    bufferScheduleSummary.textContent = lastDue
+      ? `Schedule Clips on Buffer (✓ ${scheduledCount}/${outputs.length} scheduled through ${formatScheduledDue(lastDue)})`
+      : `Schedule Clips on Buffer (✓ ${scheduledCount}/${outputs.length} scheduled)`;
+    return;
+  }
+
+  clipsTabBlurb.style.display = "";
+  clipsTabStatus.style.display = "none";
+  bufferScheduleSummary.textContent = `Schedule Clips on Buffer (${outputs.length} ready)`;
+}
+
 async function renderBufferSchedulePanel() {
   const episodeDir = currentEpisodeDir;
   if (!episodeDir || isClipGenerationActiveForCurrentEpisode()) {
+    updateClipsTabSummary();
     bufferScheduleSection.style.display = "none";
     return;
   }
@@ -3434,6 +3496,8 @@ async function renderBufferSchedulePanel() {
 
   const clipJob = data?.exists ? data.jobs?.clipGeneration : null;
   const outputs = clipJob?.status === "completed" ? clipJob.outputs || [] : [];
+  const schedule = data?.clipSchedule || [];
+  updateClipsTabSummary({ outputs, schedule });
   // Open where the work is: suggestions until the videos exist, then the
   // scheduler until the posts are booked. Manual toggling still works - this only
   // runs at the transitions (discover, render completion, after scheduling).
@@ -3446,12 +3510,15 @@ async function renderBufferSchedulePanel() {
     bufferScheduleSection.style.display = "none";
     return;
   }
-  const hasSchedule = (data.clipSchedule || []).length > 0;
+  const scheduledFileNames = new Set(schedule.map((entry) => entry.fileName));
+  const hasUnscheduledOutputs = outputs.some(
+    (output) => !scheduledFileNames.has(clipOutputFileName(output)),
+  );
   if (clipDetails) {
     clipDetails.open = false;
   }
   if (bufferDetails) {
-    bufferDetails.open = !hasSchedule;
+    bufferDetails.open = hasUnscheduledOutputs;
   }
 
   bufferScheduleSection.style.display = "block";
@@ -3540,10 +3607,7 @@ async function renderBufferSchedulePanel() {
   );
 
   outputs.forEach((output) => {
-    const fileName =
-      String(output.outputPath || "")
-        .split("/")
-        .pop() || "";
+    const fileName = clipOutputFileName(output);
     const existing = scheduledByFile.get(fileName);
 
     const row = document.createElement("div");
@@ -4509,6 +4573,7 @@ restartProcessButton.addEventListener("click", async () => {
   titleSuggestionsManualOpen = false;
   titleSuggestionsSection.style.display = "none";
   setClipGenerationProgressUi(false);
+  updateClipsTabSummary();
   setProcessActionsVisibility();
   renderTranscriptFixSection();
   persistActiveVideoEpisodeDir("");
@@ -5690,6 +5755,7 @@ function loadEpisodeFromPicker(episode) {
   titleSuggestionsManualOpen = false;
   titleSuggestionsSection.style.display = "none";
   setClipGenerationProgressUi(false);
+  updateClipsTabSummary();
   // The override fields on screen belong to the old episode too - cleared, so
   // discovery restores the new episode's own saved values instead.
   setInputValue("episodeTitle", "");
