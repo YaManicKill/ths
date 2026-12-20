@@ -4,6 +4,12 @@
   "timezone": "Europe/London",
   "outputRoot": "content/episode",
   "episodesRoot": "~/Google Drive/My Drive/Projects/ths/Episodes",
+  "notion": {
+    "episodesDatabaseId": "1f42ea66d5db43e6acbbfa69285a6888"
+  },
+  "todoist": {
+    "parentProjectId": "6CrfwXmjv5WhFGrw"
+  },
   "youtube": {
     "channelId": "UCQFJD0AzhVTQCAlHTQS7RMQ"
   },

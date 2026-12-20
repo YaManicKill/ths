@@ -12,12 +12,21 @@
         <h1>THS Post-Process Runner</h1>
       </header>
 
+      <p
+        id="episode-picker-notice"
+        class="episode-picker-notice"
+        role="status"
+        hidden
+      ></p>
       <details id="episode-picker" style="display: none">
         <summary id="episode-picker-summary"></summary>
         <div id="episode-picker-list"></div>
       </details>
 
       <nav id="tab-bar">
+        <button type="button" id="tab-button-prep" class="tab-button">
+          Prep
+        </button>
         <button type="button" id="tab-button-generation" class="tab-button">
           Generation
         </button>
@@ -31,6 +40,96 @@
           Publish
         </button>
       </nav>
+
+      <div id="tab-prep" class="tab-panel" style="display: none">
+        <section>
+          <h2>Episode Prep</h2>
+          <p id="prep-empty-note" class="tab-blurb">
+            Select a planned episode to review its preparation details.
+          </p>
+          <div id="prep-episode-details" style="display: none">
+            <h3>
+              <span id="prep-episode-code"></span>
+              <span id="prep-episode-subject"></span>
+            </h3>
+            <dl class="prep-details-grid">
+              <dt>Release date</dt>
+              <dd id="prep-release-date"></dd>
+              <dt>Record date</dt>
+              <dd id="prep-record-date"></dd>
+              <dt>Hosts</dt>
+              <dd id="prep-hosts"></dd>
+              <dt>Local Drive folder</dt>
+              <dd id="prep-folder-status"></dd>
+            </dl>
+            <button type="button" id="create-drive-folder-button">
+              Create Google Drive Sync Folder
+            </button>
+            <button
+              type="button"
+              id="refresh-episode-files-button"
+              class="secondary"
+              title="Check for the MP3 and both transcripts, then open Generation when they are ready"
+            >
+              Refresh Episode Files
+            </button>
+            <section id="prep-todoist-section">
+              <h4>Todoist project</h4>
+              <p
+                id="prep-todoist-status"
+                class="prep-folder-action-note"
+                role="status"
+                aria-live="polite"
+              >
+                Select an episode to check its Todoist project.
+              </p>
+              <a
+                id="prep-todoist-link"
+                href=""
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open Todoist project</a
+              >
+              <div class="prep-todoist-actions">
+                <button type="button" id="create-todoist-project-button">
+                  Create Todoist Project
+                </button>
+                <button
+                  type="button"
+                  id="reset-todoist-dates-button"
+                  class="secondary"
+                  hidden
+                >
+                  Reset Task Dates
+                </button>
+                <button
+                  type="button"
+                  id="delete-todoist-project-button"
+                  class="danger"
+                  hidden
+                >
+                  Remove Todoist Project
+                </button>
+              </div>
+            </section>
+            <p
+              id="prep-folder-action-note"
+              class="prep-folder-action-note"
+              role="status"
+              hidden
+            ></p>
+            <a
+              id="prep-notion-link"
+              href=""
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+              >Open in Notion</a
+            >
+          </div>
+        </section>
+      </div>
 
       <div id="tab-generation" class="tab-panel">
         <section>
@@ -198,10 +297,20 @@
       </div>
 
       <div id="tab-clips" class="tab-panel" style="display: none">
-        <p class="tab-blurb">
+        <p id="clips-tab-blurb" class="tab-blurb">
           Pick, trim and render clip videos, then schedule them on Buffer.
           Suggestions appear once an episode has been discovered and analysed.
         </p>
+        <div
+          id="clips-tab-status"
+          class="clip-completion-status"
+          role="status"
+          aria-live="polite"
+          style="display: none"
+        >
+          <strong id="clips-tab-status-title"></strong>
+          <div id="clips-tab-status-detail"></div>
+        </div>
 
         <div
           id="clip-generation-progress"
@@ -299,7 +408,10 @@
         <section id="buffer-schedule-section" style="display: none">
           <details>
             <summary style="cursor: pointer">
-              <h2 style="display: inline; margin: 0">
+              <h2
+                id="buffer-schedule-summary"
+                style="display: inline; margin: 0"
+              >
                 Schedule Clips on Buffer
               </h2>
             </summary>

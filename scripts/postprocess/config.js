@@ -46,6 +46,14 @@ const DEFAULT_CONFIG = {
     // (there is no Studio URL without it).
     channelId: null,
   },
+  notion: {
+    episodesDatabaseId: null,
+    apiKey: null,
+  },
+  todoist: {
+    apiKey: null,
+    parentProjectId: "6CrfwXmjv5WhFGrw",
+  },
   // Correct spellings of the recurring hosts. The AI transcript check treats any other
   // spelling of these names as a mistranscription.
   hostNames: ["Al", "Codey", "Jonnie", "Kevin", "Chelsea"],
@@ -171,11 +179,66 @@ function loadPostprocessConfig(repoRoot, configPath) {
       ...(fileConfig.youtube || {}),
       ...(localConfig.youtube || {}),
     },
+    notion: {
+      ...DEFAULT_CONFIG.notion,
+      ...(fileConfig.notion || {}),
+      ...(localConfig.notion || {}),
+    },
+    todoist: {
+      ...DEFAULT_CONFIG.todoist,
+      ...(fileConfig.todoist || {}),
+      ...(localConfig.todoist || {}),
+    },
     profanityWords: [...new Set(configuredProfanityWords)],
   };
 
   if (config.llm.apiKey === "") {
     config.llm.apiKey = null;
+  }
+  if (config.notion.apiKey === "") {
+    config.notion.apiKey = null;
+  }
+  if (config.todoist.apiKey === "") {
+    config.todoist.apiKey = null;
+  }
+  if (
+    typeof config.todoist.parentProjectId === "string" &&
+    config.todoist.parentProjectId.trim() === ""
+  ) {
+    config.todoist.parentProjectId = null;
+  }
+  if (
+    config.notion.episodesDatabaseId !== null &&
+    (typeof config.notion.episodesDatabaseId !== "string" ||
+      config.notion.episodesDatabaseId.trim() === "")
+  ) {
+    throw new Error(
+      `Invalid "notion.episodesDatabaseId" in ${CONFIG_FILE_NAME}: expected a non-empty string or null.`,
+    );
+  }
+  if (
+    config.notion.apiKey !== null &&
+    typeof config.notion.apiKey !== "string"
+  ) {
+    throw new Error(
+      `Invalid "notion.apiKey" in ${CONFIG_FILE_NAME}: expected a string or null.`,
+    );
+  }
+  if (
+    config.todoist.apiKey !== null &&
+    typeof config.todoist.apiKey !== "string"
+  ) {
+    throw new Error(
+      `Invalid "todoist.apiKey" in ${CONFIG_FILE_NAME}: expected a string or null.`,
+    );
+  }
+  if (
+    config.todoist.parentProjectId !== null &&
+    typeof config.todoist.parentProjectId !== "string"
+  ) {
+    throw new Error(
+      `Invalid "todoist.parentProjectId" in ${CONFIG_FILE_NAME}: expected a string or null.`,
+    );
   }
 
   assertValidTimezone(config.timezone);

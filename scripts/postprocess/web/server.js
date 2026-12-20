@@ -85,7 +85,28 @@ const {
 const { parseVttCues } = require("../vtt");
 const { generateClipVideos, generateVideoFromChapters } = require("../video");
 const { loadPostprocessConfig } = require("../config");
-const { listEpisodeSourceFolders } = require("../episode-discovery");
+const {
+  TodoistApiError,
+  TodoistTransportError,
+  createTodoistClient,
+  resolveTodoist,
+} = require("../todoist");
+const {
+  createEpisodeTodoistProject,
+  deleteEpisodeTodoistProject,
+  getTodoistProject,
+  readTodoistProjectStore,
+  resetEpisodeTodoistDates,
+} = require("../todoist-planner");
+const {
+  expandHome,
+  listEpisodeSourceFolders,
+} = require("../episode-discovery");
+const {
+  isNotionUnavailableError,
+  listNotionEpisodes,
+  resolveNotion,
+} = require("../notion");
 const { inferPublishDateForEpisode } = require("../sequence-inference");
 const episodeState = require("../episode-state");
 const {
@@ -105,6 +126,14 @@ function slugify(input) {
     .replace(/^-+|-+$/g, "")
     .replace(/-{2,}/g, "-")
     .slice(0, 100);
+}
+
+function sanitizeEpisodeFolderSubject(subject) {
+  return subject
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .trim();
 }
 
 function parseDataUrl(dataUrl) {
@@ -719,6 +748,126 @@ function findEpisodeOutputDirByCode(repoRoot, codePrefix) {
   return firstMatch;
 }
 
+function getCalendarDateInTimezone(value, timezone) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`Invalid date: ${value}`);
+  }
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function getNotionReleaseDay(value, timezone) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const text = String(value);
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    const check = new Date(
+      Date.UTC(Number(year), Number(month) - 1, Number(day)),
+    );
+    if (
+      check.getUTCFullYear() !== Number(year) ||
+      check.getUTCMonth() !== Number(month) - 1 ||
+      check.getUTCDate() !== Number(day)
+    ) {
+      throw new Error(`Invalid Notion release date: ${text}`);
+    }
+    return text;
+  }
+  return getCalendarDateInTimezone(text, timezone);
+}
+
+function selectNotionEpisodesForPicker(
+  episodes,
+  { today, timezone, sourceCodes },
+) {
+  if (!Array.isArray(episodes)) {
+    throw new Error("Notion episode list must be an array");
+  }
+  const candidates = episodes
+    .filter(
+      (episode) =>
+        episode?.greenhouse === false &&
+        episode.status === "Planned" &&
+        /^\d{2}-\d{2}$/.test(String(episode.code || "")),
+    )
+    .map((episode) => ({
+      episode,
+      releaseDay: getNotionReleaseDay(episode.releaseDate, timezone),
+    }));
+
+  const latestPastDay = candidates.reduce(
+    (latest, candidate) =>
+      candidate.releaseDay &&
+      candidate.releaseDay < today &&
+      sourceCodes.has(candidate.episode.code) &&
+      (!latest || candidate.releaseDay > latest)
+        ? candidate.releaseDay
+        : latest,
+    null,
+  );
+  const selected = candidates
+    .filter(
+      ({ episode, releaseDay }) =>
+        releaseDay === null ||
+        releaseDay >= today ||
+        (releaseDay === latestPastDay &&
+          sourceCodes.has(episode.code)),
+    )
+    .sort((a, b) => {
+      if (a.releaseDay === null) {
+        return b.releaseDay === null
+          ? a.episode.code.localeCompare(b.episode.code)
+          : 1;
+      }
+      if (b.releaseDay === null) {
+        return -1;
+      }
+      return (
+        a.releaseDay.localeCompare(b.releaseDay) ||
+        a.episode.code.localeCompare(b.episode.code)
+      );
+    });
+  const nextUpcomingCode = selected.find(
+    ({ releaseDay }) => releaseDay && releaseDay >= today,
+  )?.episode.code;
+  return selected.map(({ episode }) => ({
+    ...episode,
+    nextUpcoming: episode.code === nextUpcomingCode,
+  }));
+}
+
+function listEpisodeSourceFoldersIfPresent(episodesRoot) {
+  const root = expandHome(episodesRoot);
+  try {
+    if (!fs.statSync(root).isDirectory()) {
+      throw new Error(`Episodes root is not a directory: ${root}`);
+    }
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+  return listEpisodeSourceFolders({ episodesRoot });
+}
+
+function daysBetweenCalendarDates(start, end) {
+  return (
+    (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /
+    86_400_000
+  );
+}
+
 function pidIsAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -756,9 +905,18 @@ function acquireServerLock(lockPath) {
   return false;
 }
 
-function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
+function startServer({
+  port = 4173,
+  onPortConflict,
+  lockPath,
+  repoRoot: configuredRepoRoot,
+  listNotionEpisodesImpl = listNotionEpisodes,
+  createTodoistClientImpl = createTodoistClient,
+} = {}) {
   const publicDir = path.join(__dirname, "public");
-  const repoRoot = path.resolve(__dirname, "..", "..", "..");
+  const repoRoot = path.resolve(
+    configuredRepoRoot || path.resolve(__dirname, "..", "..", ".."),
+  );
   const manualImageDir = path.join(
     repoRoot,
     ".cache",
@@ -2259,23 +2417,324 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
       return;
     }
 
-    // Every episode the user has created a source folder for ("SS-EE - Name" in the
-    // episodes root), with enough status for the picker: done, in progress, not
-    // started, or missing inputs. The release date comes from the generated
-    // index.md, the saved review override, or the episode's slot in the weekly
-    // sequence, in that order.
+    if (req.method === "POST" && pathname === "/api/prep/create-drive-folder") {
+      let payload;
+      try {
+        const body = await readRequestBody(req);
+        payload = JSON.parse(body || "{}");
+      } catch (error) {
+        sendJson(res, 400, { success: false, error: error.message });
+        return;
+      }
+
+      const code = typeof payload.code === "string" ? payload.code.trim() : "";
+      const subject =
+        typeof payload.subject === "string" ? payload.subject.trim() : "";
+      if (!/^\d{2}-\d{2}$/.test(code)) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode code must use the SS-EE format",
+        });
+        return;
+      }
+      if (!subject) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode subject is required",
+        });
+        return;
+      }
+
+      const safeSubject = sanitizeEpisodeFolderSubject(subject);
+      if (
+        !safeSubject ||
+        safeSubject === "." ||
+        safeSubject === ".." ||
+        path.basename(safeSubject) !== safeSubject
+      ) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode subject does not contain a safe folder name",
+        });
+        return;
+      }
+
+      try {
+        const config = loadPostprocessConfig(repoRoot);
+        const episodesRoot = path.resolve(expandHome(config.episodesRoot));
+        let entries = [];
+        try {
+          const rootStat = fs.statSync(episodesRoot);
+          if (!rootStat.isDirectory()) {
+            throw new Error(`Episodes root is not a directory: ${episodesRoot}`);
+          }
+          entries = fs.readdirSync(episodesRoot, { withFileTypes: true });
+        } catch (error) {
+          if (error.code !== "ENOENT") {
+            throw error;
+          }
+        }
+
+        const codePrefix = new RegExp(`^${code}(?:\\s*[-–—]\\s*|\\s*$)`);
+        const existingFolder = entries.find(
+          (entry) => entry.isDirectory() && codePrefix.test(entry.name),
+        );
+        if (existingFolder) {
+          const folderPath = path.join(episodesRoot, existingFolder.name);
+          sendJson(res, 409, {
+            success: false,
+            error: `An episode folder already exists for ${code}`,
+            folderPath,
+          });
+          return;
+        }
+
+        const folderName = `${code} - ${safeSubject}`;
+        const folderPath = path.resolve(episodesRoot, folderName);
+        if (path.dirname(folderPath) !== episodesRoot) {
+          sendJson(res, 400, {
+            success: false,
+            error: "Episode subject does not produce a safe folder path",
+          });
+          return;
+        }
+
+        fs.mkdirSync(episodesRoot, { recursive: true });
+        try {
+          fs.mkdirSync(folderPath);
+        } catch (error) {
+          if (error.code === "EEXIST") {
+            sendJson(res, 409, {
+              success: false,
+              error: `An episode folder already exists for ${code}`,
+              folderPath,
+            });
+            return;
+          }
+          throw error;
+        }
+
+        try {
+          fs.mkdirSync(path.join(folderPath, "Recordings"));
+        } catch (error) {
+          try {
+            fs.rmdirSync(folderPath);
+          } catch (cleanupError) {
+            error.message += `; the incomplete folder could not be removed at ${folderPath}: ${cleanupError.message}`;
+          }
+          throw error;
+        }
+
+        sendJson(res, 201, {
+          success: true,
+          code,
+          folderPath,
+          recordingsPath: path.join(folderPath, "Recordings"),
+        });
+      } catch (error) {
+        sendJson(res, 500, { success: false, error: error.message });
+      }
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/prep/todoist") {
+      try {
+        const code = String(parsedUrl.searchParams.get("code") || "").trim();
+        if (!/^\d{2}-\d{2}$/.test(code)) {
+          sendJson(res, 400, {
+            success: false,
+            error: "Episode code must use the SS-EE format",
+          });
+          return;
+        }
+        const config = loadPostprocessConfig(repoRoot);
+        const project = getTodoistProject(repoRoot, code);
+        sendJson(res, 200, {
+          success: true,
+          configured: Boolean(resolveTodoist(config)),
+          project: project
+            ? {
+                name: project.projectName,
+                url: project.projectUrl,
+                status: project.status,
+              }
+            : null,
+        });
+      } catch (error) {
+        sendJson(res, 400, { success: false, error: error.message });
+      }
+      return;
+    }
+
+    if (
+      req.method === "POST" &&
+      [
+        "/api/prep/todoist/create",
+        "/api/prep/todoist/reset-dates",
+        "/api/prep/todoist/delete",
+      ].includes(pathname)
+    ) {
+      let payload;
+      try {
+        const body = await readRequestBody(req);
+        payload = JSON.parse(body || "{}");
+      } catch (error) {
+        sendJson(res, 400, { success: false, error: error.message });
+        return;
+      }
+
+      const code = typeof payload.code === "string" ? payload.code.trim() : "";
+      if (!/^\d{2}-\d{2}$/.test(code)) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Episode code must use the SS-EE format",
+        });
+        return;
+      }
+      if (
+        pathname === "/api/prep/todoist/delete" &&
+        payload.confirm !== true
+      ) {
+        sendJson(res, 400, {
+          success: false,
+          error: "Explicit confirmation is required to remove a Todoist project",
+        });
+        return;
+      }
+
+      try {
+        const config = loadPostprocessConfig(repoRoot);
+        const todoist = resolveTodoist(config);
+        if (!todoist) {
+          sendJson(res, 400, {
+            success: false,
+            error:
+              "Todoist is not configured - add todoist.apiKey to postprocess.config.local.json or set TODOIST_API_TOKEN",
+          });
+          return;
+        }
+        const client = createTodoistClientImpl(todoist);
+        if (pathname === "/api/prep/todoist/delete") {
+          const result = await deleteEpisodeTodoistProject({
+            repoRoot,
+            code,
+            client,
+          });
+          sendJson(res, 200, { success: true, ...result });
+          return;
+        }
+
+        const notion = resolveNotion(config);
+        if (!notion) {
+          sendJson(res, 400, {
+            success: false,
+            error:
+              "Notion is not configured - a current Notion episode and Release Date are required",
+          });
+          return;
+        }
+        const notionEpisodes = await listNotionEpisodesImpl(notion);
+        const episode = notionEpisodes.find((item) => item.code === code);
+        if (!episode) {
+          sendJson(res, 400, {
+            success: false,
+            error: `No current Notion episode found for ${code}`,
+          });
+          return;
+        }
+
+        if (pathname === "/api/prep/todoist/create") {
+          const project = await createEpisodeTodoistProject({
+            repoRoot,
+            episode,
+            timezone: config.timezone,
+            parentProjectId: config.todoist.parentProjectId,
+            client,
+          });
+          sendJson(res, 201, {
+            success: true,
+            project: {
+              name: project.projectName,
+              url: project.projectUrl,
+              status: project.status,
+            },
+          });
+          return;
+        }
+
+        const result = await resetEpisodeTodoistDates({
+          repoRoot,
+          episode,
+          timezone: config.timezone,
+          client,
+        });
+        sendJson(res, 200, { success: true, ...result });
+      } catch (error) {
+        const status =
+          error instanceof TodoistApiError ||
+          error instanceof TodoistTransportError
+            ? 502
+            : 400;
+        sendJson(res, status, { success: false, error: error.message });
+      }
+      return;
+    }
+
+    // Notion is authoritative for planned episodes; local Drive/repository state
+    // enriches each row. When Notion is unavailable, preserve the folder-only list
+    // and explain that unrecorded episodes cannot be shown.
     if (req.method === "GET" && pathname === "/api/episode-list") {
       try {
         const config = loadPostprocessConfig(repoRoot);
-        const sources = listEpisodeSourceFolders({
-          episodesRoot: config.episodesRoot,
-        });
+        const notion = resolveNotion(config);
+        let notionEpisodes = null;
+        let warning = null;
+        if (notion) {
+          try {
+            notionEpisodes = await listNotionEpisodesImpl(notion);
+          } catch (error) {
+            if (!isNotionUnavailableError(error)) {
+              throw error;
+            }
+            warning = `Notion is temporarily unavailable: ${error.message}. Showing only episodes with local Drive folders.`;
+          }
+        } else {
+          warning =
+            "Notion is not configured. Showing only episodes with local Drive folders.";
+        }
+
+        const usingNotion = Array.isArray(notionEpisodes);
+        const sources = usingNotion
+          ? listEpisodeSourceFoldersIfPresent(config.episodesRoot)
+          : listEpisodeSourceFolders({
+              episodesRoot: config.episodesRoot,
+            });
+        const sourceByCode = new Map(
+          sources.map((source) => [source.code, source]),
+        );
+        const todoistProjects = readTodoistProjectStore(repoRoot).episodes;
         const now = Date.now();
+        const today = getCalendarDateInTimezone(new Date(now), config.timezone);
+        const candidates = usingNotion
+          ? selectNotionEpisodesForPicker(notionEpisodes, {
+              today,
+              timezone: config.timezone,
+              sourceCodes: new Set(sources.map((source) => source.code)),
+            }).map((notionEpisode) => ({
+              notionEpisode,
+              source: sourceByCode.get(notionEpisode.code) || null,
+            }))
+          : sources.map((source) => ({ source }));
         const episodes = [];
-        for (const source of sources) {
+        for (const { notionEpisode, source } of candidates) {
+          const code = notionEpisode?.code || source.code;
+          const seasonNumber =
+            notionEpisode?.seasonNumber ?? source.seasonNumber;
+          const episodeNumber =
+            notionEpisode?.episodeNumber ?? source.episodeNumber;
           const outputDir = findEpisodeOutputDirByCode(
             repoRoot,
-            `${source.code}-`,
+            `${code}-`,
           );
           const state = outputDir
             ? await episodeState.readState(outputDir)
@@ -2302,8 +2761,8 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
             try {
               inferredDateString = inferPublishDateForEpisode({
                 contentEpisodeRoot: path.join(repoRoot, config.outputRoot),
-                seasonNumber: source.seasonNumber,
-                episodeNumber: source.episodeNumber,
+                seasonNumber,
+                episodeNumber,
                 releaseTimeLocal: config.releaseTimeLocal,
                 timezone: config.timezone,
               });
@@ -2312,34 +2771,59 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
             }
           }
 
-          const releaseDate =
+          const localReleaseDate =
             indexDateString ||
             state?.reviewOverrides?.publishDate ||
             inferredDateString;
+          const releaseDate = notionEpisode
+            ? notionEpisode.releaseDate || null
+            : localReleaseDate || null;
+          const statusReleaseDate =
+            notionEpisode?.releaseDate || indexDateString;
 
           const missing = [];
-          if (!source.mp3Path) {
+          if (!source?.mp3Path) {
             missing.push("MP3");
           }
-          if (!source.transcriptMdPath) {
+          if (!source?.transcriptMdPath) {
             missing.push("transcript MD");
           }
-          if (!source.transcriptVttPath) {
+          if (!source?.transcriptVttPath) {
             missing.push("transcript VTT");
           }
+          const prepped = Boolean(
+            source && todoistProjects[code]?.status === "ready",
+          );
+          const recorded = Boolean(source?.hasRecordingAudio && missing.length);
 
           let status;
-          if (
-            indexDateString &&
-            new Date(indexDateString).getTime() <= now
-          ) {
+          let released = false;
+          let releasedAgoDays = null;
+          if (statusReleaseDate) {
+            if (notionEpisode?.releaseDate) {
+              const statusDate = getNotionReleaseDay(
+                notionEpisode.releaseDate,
+                config.timezone,
+              );
+              released = statusDate < today;
+              if (released) {
+                releasedAgoDays = daysBetweenCalendarDates(statusDate, today);
+              }
+            } else {
+              const statusTime = new Date(statusReleaseDate).getTime();
+              released = !Number.isNaN(statusTime) && statusTime <= now;
+              if (released) {
+                releasedAgoDays = (now - statusTime) / 86_400_000;
+              }
+            }
+          }
+          if (released) {
             // Released by the calendar, but Done means every release step actually
             // happened. Steps are flagged only within a week of release: older
             // states predate some of the tracking fields (socialPosted, Buffer
             // schedules), and a week on, the moment for fixing has passed anyway.
-            const releasedAgoMs = now - new Date(indexDateString).getTime();
             const missedSteps = [];
-            if (state && releasedAgoMs <= 7 * 86_400_000) {
+            if (state && releasedAgoDays <= 7) {
               if (state.mp3Upload?.acl !== "public-read") {
                 missedSteps.push("MP3 public");
               }
@@ -2369,7 +2853,9 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
                     label: `Live - missing: ${missedSteps.join(", ")}`,
                   };
           } else if (missing.length === 3) {
-            status = { kind: "error", label: "No files yet" };
+            status = source
+              ? { kind: "error", label: "No files yet" }
+              : { kind: "ready", label: "Not prepped" };
           } else if (missing.length > 0) {
             status = { kind: "error", label: `Missing: ${missing.join(", ")}` };
           } else if (state?.phase === "generated") {
@@ -2380,17 +2866,43 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
             status = { kind: "ready", label: "Not started" };
           }
 
+          if (!released && missing.length > 0) {
+            if (!prepped) {
+              status = { kind: "ready", label: "Not Prepped" };
+            } else if (recorded) {
+              status = { kind: "recorded", label: "Recorded" };
+            } else {
+              status = { kind: "prepped", label: "Prepped" };
+            }
+          }
+
           episodes.push({
-            code: source.code,
-            name: source.name,
-            mp3Path: source.mp3Path,
-            transcriptMdPath: source.transcriptMdPath,
-            transcriptVttPath: source.transcriptVttPath,
-            releaseDate: releaseDate || null,
+            code,
+            name:
+              notionEpisode?.subject || source?.name || "Untitled episode",
+            subject: notionEpisode?.subject || null,
+            recordDate: notionEpisode?.recordDate || null,
+            hosts: notionEpisode?.hosts || [],
+            notionUrl: notionEpisode?.notionUrl || null,
+            googleDriveUrl: notionEpisode?.googleDriveUrl || null,
+            outputDir,
+            notionBacked: Boolean(notionEpisode),
+            folderExists: Boolean(source),
+            folderPath: source?.folderPath || null,
+            mp3Path: source?.mp3Path || null,
+            transcriptMdPath: source?.transcriptMdPath || null,
+            transcriptVttPath: source?.transcriptVttPath || null,
+            releaseDate,
+            nextUpcoming: notionEpisode?.nextUpcoming === true,
             status,
           });
         }
-        sendJson(res, 200, { success: true, episodes });
+        sendJson(res, 200, {
+          success: true,
+          source: usingNotion ? "notion" : "drive",
+          warning,
+          episodes,
+        });
       } catch (error) {
         sendJson(res, 400, { success: false, error: error.message });
       }
@@ -3701,5 +4213,7 @@ function startServer({ port = 4173, onPortConflict, lockPath } = {}) {
 }
 
 module.exports = {
+  getCalendarDateInTimezone,
+  selectNotionEpisodesForPicker,
   startServer,
 };

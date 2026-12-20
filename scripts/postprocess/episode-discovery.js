@@ -268,6 +268,30 @@ function discoverEpisodeInputs({ episodesRoot, season, episode }) {
 // reporting which of the required inputs are present so the UI can show what's
 // missing rather than failing on a click.
 const EPISODE_FOLDER_PATTERN = /^(\d{2})-(\d{2})\s*[\-–—]\s*(.+)$/;
+const RECORDING_AUDIO_PATTERN = /\.(?:aac|aif|aiff|caf|flac|m4a|mp3|ogg|opus|wav|wma)$/i;
+
+function containsRecordingAudio(recordingsPath) {
+  const pendingDirectories = [recordingsPath];
+  while (pendingDirectories.length) {
+    const currentDirectory = pendingDirectories.pop();
+    let entries = [];
+    try {
+      entries = fs.readdirSync(currentDirectory, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (entry.isFile() && RECORDING_AUDIO_PATTERN.test(entry.name)) {
+        return true;
+      }
+      if (entry.isDirectory()) {
+        pendingDirectories.push(path.join(currentDirectory, entry.name));
+      }
+    }
+  }
+  return false;
+}
 
 function listEpisodeSourceFolders({ episodesRoot }) {
   const root = expandHome(episodesRoot);
@@ -298,6 +322,8 @@ function listEpisodeSourceFolders({ episodesRoot }) {
       entries = [];
     }
     const files = entries.filter((entry) => entry.isFile());
+    const recordingsPath = path.join(dir, "Recordings");
+    const hasRecordingAudio = containsRecordingAudio(recordingsPath);
 
     const mp3Name = `ths-${code}.mp3`;
     const hasMp3 = files.some((entry) => entry.name === mp3Name);
@@ -338,6 +364,7 @@ function listEpisodeSourceFolders({ episodesRoot }) {
       transcriptMdPath: pickTranscript(".md"),
       transcriptVttPath: pickTranscript(".vtt"),
       hasChapterInfo: Boolean(chapterEntry),
+      hasRecordingAudio,
     });
   }
 

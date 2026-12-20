@@ -165,6 +165,23 @@ section {
   margin-top: 1rem;
 }
 
+.episode-picker-notice {
+  margin: 0.75rem 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.9em;
+}
+
+.episode-picker-notice.warning {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.episode-picker-notice.error {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+}
+
 #episode-picker summary {
   list-style: none;
   display: flex;
@@ -236,7 +253,11 @@ section {
   cursor: pointer;
 }
 
-.episode-pick-row.loadable:hover {
+.episode-pick-row.selectable {
+  cursor: pointer;
+}
+
+.episode-pick-row.selectable:hover {
   background: rgba(148, 163, 184, 0.12);
 }
 
@@ -287,6 +308,16 @@ section {
   background: rgba(248, 113, 113, 0.12);
 }
 
+.episode-pick-status.prepped {
+  color: #fb923c;
+  background: rgba(251, 146, 60, 0.12);
+}
+
+.episode-pick-status.recorded {
+  color: #60a5fa;
+  background: rgba(96, 165, 250, 0.12);
+}
+
 #tab-bar {
   display: flex;
   gap: 6px;
@@ -307,6 +338,48 @@ section {
 .tab-button:hover {
   color: var(--ink);
   filter: none;
+}
+
+.tab-button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.tab-button:disabled:hover {
+  color: var(--muted);
+}
+
+.prep-details-grid {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 1rem 0;
+}
+
+.prep-details-grid dt {
+  color: var(--muted);
+}
+
+.prep-details-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.prep-folder-action-note {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.prep-folder-action-note.error {
+  color: #f87171;
+}
+
+.prep-todoist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* The active-tab styling already says which tab was clicked; the focus ring only
@@ -331,6 +404,23 @@ section {
 .tab-blurb {
   color: var(--muted);
   margin-top: 1rem;
+}
+
+.clip-completion-status {
+  margin: 1rem 0;
+  padding: 10px 12px;
+  border-left: 3px solid #22c55e;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.clip-completion-status strong {
+  color: #4ade80;
+}
+
+.clip-completion-status div {
+  margin-top: 4px;
+  color: var(--muted);
 }
 
 .field-row {
