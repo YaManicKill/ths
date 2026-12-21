@@ -1,0 +1,72 @@
+{
+  "version": "1.2.0",
+  "chapters": [
+    {
+      "startTime": 0,
+      "title": "Theme Tune"
+    },
+    {
+      "startTime": 30.224,
+      "title": "Intro"
+    },
+    {
+      "startTime": 107.454,
+      "title": "What Have We Been Up To"
+    },
+    {
+      "startTime": 711.313,
+      "title": "Game Of The Year Explanation"
+    },
+    {
+      "startTime": 849.239,
+      "title": "Update Of The Year"
+    },
+    {
+      "startTime": 1825.134,
+      "title": "Early Access Of The Year"
+    },
+    {
+      "startTime": 2202.129,
+      "title": "Game Of The Year"
+    },
+    {
+      "startTime": 2211.196,
+      "title": "Rules",
+      "toc": false
+    },
+    {
+      "startTime": 2284.017,
+      "title": "How Do We Feel This Year Compares To Previous Years",
+      "toc": false
+    },
+    {
+      "startTime": 2593.014,
+      "title": "What Game Do You Most Wish You Had Played This Year",
+      "toc": false
+    },
+    {
+      "startTime": 2971.261,
+      "title": "Previous Winners",
+      "toc": false
+    },
+    {
+      "startTime": 2998.163,
+      "title": "The Big List Of All Games",
+      "toc": false
+    },
+    {
+      "startTime": 3097.443,
+      "title": "Nominations",
+      "toc": false
+    },
+    {
+      "startTime": 5461.745,
+      "title": "Winner Discussion",
+      "toc": false
+    },
+    {
+      "startTime": 5789.429,
+      "title": "Outro"
+    }
+  ]
+}
