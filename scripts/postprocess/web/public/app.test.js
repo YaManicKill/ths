@@ -1109,6 +1109,7 @@ async function testReadyEpisodeDefaultsToGeneration() {
       mp3Path: "",
       transcriptMdPath: "",
       transcriptVttPath: "",
+      episodeTitle: "",
     },
     fetchImpl: async (url) => {
       if (url === "/api/discover") {
@@ -1140,6 +1141,13 @@ async function testReadyEpisodeDefaultsToGeneration() {
     document.getElementById("tab-generation").style.display,
     "block",
   );
+  assert.equal(
+    document
+      .getElementById("run-form")
+      .elements.namedItem("episodeTitle").value,
+    "",
+    "the Notion subject must not override the title derived from the source files",
+  );
   for (const id of [
     "tab-button-generation",
     "tab-button-clips",
@@ -1148,6 +1156,26 @@ async function testReadyEpisodeDefaultsToGeneration() {
   ]) {
     assert.equal(document.getElementById(id).disabled, false);
   }
+}
+
+function testApproveExplainsDirtyWrongBranch() {
+  const { context, document, resultBox } = loadApp();
+  context.applyGitStatus({
+    clean: false,
+    branch: "fix/postprocess",
+    episodeBranch: "episodes/13-04-village-in-the-shade",
+    switched: false,
+  });
+
+  const approveButton = document.getElementById("approve-button");
+  assert.equal(approveButton.disabled, true);
+  assert.match(approveButton.title, /currently on "fix\/postprocess"/);
+  assert.match(
+    approveButton.title,
+    /requires "episodes\/13-04-village-in-the-shade"/,
+  );
+  assert.match(approveButton.title, /commit or stash/i);
+  assert.ok(resultBox.textContent.includes(approveButton.title));
 }
 
 async function testGeneratedAndDoneEpisodesDefaultToPublish() {
@@ -1637,8 +1665,14 @@ async function testStaleDiscoveryCannotReplacePrepSelection() {
     "block",
   );
   assert.equal(
-    context.document.getElementById("run-form").elements.namedItem("episodeTitle").value,
+    context.document.getElementById("prep-episode-subject").textContent,
     "New prep selection",
+    "the Notion subject remains visible in Prep",
+  );
+  assert.equal(
+    context.document.getElementById("run-form").elements.namedItem("episodeTitle").value,
+    "",
+    "the Notion subject is not used as the episode title",
   );
 }
 
@@ -1647,6 +1681,7 @@ Promise.all([
   testPrepRefreshLoadsGenerationWhenFilesAreReady(),
   testSelectingEpisodeClosesPickerOnFirstUse(),
   testReadyEpisodeDefaultsToGeneration(),
+  testApproveExplainsDirtyWrongBranch(),
   testGeneratedAndDoneEpisodesDefaultToPublish(),
   testStartupDefaultsDoneEpisodeToPublish(),
   testStartupSelectsUpcomingEpisodeWhenEmpty(),

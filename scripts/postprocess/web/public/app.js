@@ -2537,12 +2537,12 @@ function applyGitStatus(git) {
   }
   approveBlockedByGit =
     !git.clean && git.branch !== git.episodeBranch
-      ? `Uncommitted changes on "${git.branch}" - commit them before approving, so ${git.episodeBranch} starts clean.`
+      ? `Wrong branch: currently on "${git.branch}", but this episode requires "${git.episodeBranch}". Commit or stash uncommitted changes, then reselect this episode; the app can switch branches only from a clean working tree.`
       : "";
   approveButton.title = approveBlockedByGit;
   if (approveBlockedByGit) {
     approveButton.disabled = true;
-    addStatus(`⚠ ${approveBlockedByGit} (Approve is disabled.)`);
+    addStatus(`⚠ ${approveBlockedByGit}`);
   } else if (!isVideoRenderInProgress && !isVideoRenderCompleted) {
     approveButton.disabled = false;
   }
@@ -6575,7 +6575,7 @@ function loadEpisodeFromPicker(episode) {
   setProcessActionsVisibility();
   // The override fields on screen belong to the old episode too - cleared, so
   // discovery restores the new episode's own saved values instead.
-  setInputValue("episodeTitle", episode.subject || episode.name || "");
+  setInputValue("episodeTitle", "");
   setInputValue("mainTopic", "");
   setInputValue("description", "");
   setInputValue("publishDate", episode.releaseDate || "");
