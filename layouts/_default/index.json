@@ -10,7 +10,7 @@
     "title": {{ $p.Title | jsonify }},
     "url": {{ $p.Permalink | jsonify }},
     "date": {{ $p.Date.Format "2006-01-02" | jsonify }},
-    "description": {{ (or $p.Params.Description $p.Summary) | jsonify }},
+    "description": {{ (or $p.Description $p.Summary) | jsonify }},
     "tags": {{ $p.Params.tags | default (slice) | jsonify }},
     "content": {{ $p.Plain | truncate 500 | jsonify }}
   }
