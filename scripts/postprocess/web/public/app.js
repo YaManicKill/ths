@@ -51,6 +51,26 @@ const clipGenerationProgressPercent = document.getElementById(
 const clipGenerationProgressFill = document.getElementById(
   "clip-generation-progress-fill",
 );
+const videoRenderProgress = document.getElementById("video-render-progress");
+const videoRenderProgressText = document.getElementById(
+  "video-render-progress-text",
+);
+const videoRenderProgressPercent = document.getElementById(
+  "video-render-progress-percent",
+);
+const videoRenderProgressFill = document.getElementById(
+  "video-render-progress-fill",
+);
+const aiAnalysisProgress = document.getElementById("ai-analysis-progress");
+const aiAnalysisProgressText = document.getElementById(
+  "ai-analysis-progress-text",
+);
+const aiAnalysisProgressPercent = document.getElementById(
+  "ai-analysis-progress-percent",
+);
+const aiAnalysisProgressFill = document.getElementById(
+  "ai-analysis-progress-fill",
+);
 const socialPostsButton = document.getElementById("social-posts-button");
 const uploadMp3Button = document.getElementById("upload-mp3-button");
 const publishMp3Button = document.getElementById("publish-mp3-button");
@@ -157,6 +177,7 @@ function setVideoRenderUiState(inProgress) {
     rerenderMp4Button.disabled = true;
     restartProcessButton.disabled = true;
   } else {
+    setVideoRenderProgressUi(false);
     approveButton.disabled = Boolean(approveBlockedByGit);
     rerenderMp4Button.disabled = false;
     restartProcessButton.disabled = false;
@@ -2888,47 +2909,92 @@ if (mainTopicInput) {
   });
 }
 
+function formatVideoEta(etaSeconds) {
+  if (!Number.isFinite(Number(etaSeconds)) || Number(etaSeconds) < 0) {
+    return "";
+  }
+  const total = Math.round(Number(etaSeconds));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes > 0) {
+    return `, ETA ${minutes}m ${seconds}s`;
+  }
+  return `, ETA ${seconds}s`;
+}
+
+function buildVideoProgressDetail(data) {
+  const safeData = data || {};
+  const percentSuffix =
+    typeof safeData.percent === "number" ? ` (${safeData.percent}%)` : "";
+  const etaSuffix = formatVideoEta(safeData.etaSeconds);
+
+  if (safeData.phase === "segments") {
+    const current = Number.isFinite(Number(safeData.current))
+      ? Number(safeData.current)
+      : 0;
+    const total = Number.isFinite(Number(safeData.total))
+      ? Number(safeData.total)
+      : 0;
+    return `MP4 generation in progress... segment ${current}/${total}${percentSuffix}${etaSuffix}`;
+  }
+
+  if (safeData.phase === "concat") {
+    return `MP4 generation in progress... concatenating segments${percentSuffix}${etaSuffix}`;
+  }
+
+  if (safeData.phase === "mux") {
+    return `MP4 generation in progress... muxing audio/video${percentSuffix}${etaSuffix}`;
+  }
+
+  return `MP4 generation in progress...${percentSuffix}${etaSuffix}`;
+}
+
+function setVideoRenderProgressUi(active, mp4 = null) {
+  if (!active) {
+    videoRenderProgress.style.display = "none";
+    return;
+  }
+
+  const percent = Math.max(
+    0,
+    Math.min(100, Math.round(Number(mp4?.percent || 0))),
+  );
+  videoRenderProgress.style.display = "block";
+  videoRenderProgressText.textContent = `⏳ ${buildVideoProgressDetail(mp4 || { percent })}`;
+  videoRenderProgressPercent.textContent = `${percent}%`;
+  videoRenderProgressFill.style.width = `${percent}%`;
+}
+
+function setAiAnalysisProgressUi(active, job = null) {
+  if (!active) {
+    aiAnalysisProgress.style.display = "none";
+    return;
+  }
+
+  const stage = job?.stage;
+  let step = "1/3";
+  let percent = 15;
+  let label = "checking the transcript";
+  if (stage === "social-posts") {
+    step = "3/3";
+    percent = 85;
+    label = "drafting social posts";
+  } else if (stage === "clip-selection") {
+    step = "2/3";
+    percent = 50;
+    label = "picking clips";
+  }
+
+  aiAnalysisProgress.style.display = "block";
+  aiAnalysisProgressText.textContent = job?.note
+    ? `⏳ AI analysis paused — ${job.note}`
+    : `🧠 AI analysis (${step}) — ${label}...`;
+  aiAnalysisProgressPercent.textContent = step;
+  aiAnalysisProgressFill.style.width = `${percent}%`;
+}
+
 async function pollVideoStatus(episodeDir) {
-  function formatEta(etaSeconds) {
-    if (!Number.isFinite(Number(etaSeconds)) || Number(etaSeconds) < 0) {
-      return "";
-    }
-    const total = Math.round(Number(etaSeconds));
-    const minutes = Math.floor(total / 60);
-    const seconds = total % 60;
-    if (minutes > 0) {
-      return `, ETA ${minutes}m ${seconds}s`;
-    }
-    return `, ETA ${seconds}s`;
-  }
-
   persistActiveVideoEpisodeDir(episodeDir);
-
-  function buildProgressDetail(data) {
-    const percentSuffix =
-      typeof data.percent === "number" ? ` (${data.percent}%)` : "";
-    const etaSuffix = formatEta(data.etaSeconds);
-
-    if (data.phase === "segments") {
-      const current = Number.isFinite(Number(data.current))
-        ? Number(data.current)
-        : 0;
-      const total = Number.isFinite(Number(data.total))
-        ? Number(data.total)
-        : 0;
-      return `MP4 generation in progress... segment ${current}/${total}${percentSuffix}${etaSuffix}`;
-    }
-
-    if (data.phase === "concat") {
-      return `MP4 generation in progress... concatenating segments${percentSuffix}${etaSuffix}`;
-    }
-
-    if (data.phase === "mux") {
-      return `MP4 generation in progress... muxing audio/video${percentSuffix}${etaSuffix}`;
-    }
-
-    return `MP4 generation in progress...${percentSuffix}${etaSuffix}`;
-  }
 
   let videoLineId = findStatusLineId("MP4 generation");
   if (videoLineId === null) {
@@ -3013,7 +3079,10 @@ async function pollVideoStatus(episodeDir) {
         if (typeof mp4.percent === "number") {
           latestPercent = Math.max(0, Math.min(100, Math.round(mp4.percent)));
         }
-        latestDetail = buildProgressDetail(mp4);
+        latestDetail = buildVideoProgressDetail(mp4);
+        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
+          setVideoRenderProgressUi(true, mp4);
+        }
         setStatusLine(
           videoLineId,
           `${frames[frameIndex % frames.length]} MP4 generation ${latestPercent}% - ${latestDetail}`,
@@ -3049,6 +3118,7 @@ async function resumeVideoStatusPollingIfNeeded() {
     startVideoStatusPolling(episodeDir, {
       startMessage:
         "⏳ Reconnected to in-progress MP4 generation after refresh",
+      initialMp4: mp4,
     });
     return;
   }
@@ -3071,6 +3141,7 @@ function resumeVideoStatusPollingFromDiscover(discovered) {
   startVideoStatusPolling(episodeDir, {
     startMessage:
       "⏳ Reconnected to in-progress MP4 generation from server status",
+    initialMp4: discovered.jobs.mp4Render,
   });
 }
 
@@ -4969,6 +5040,9 @@ async function pollAiAnalysis(episodeDir) {
       missingPolls = 0;
 
       if (job.status === "running" || job.status === "waiting") {
+        if (!currentEpisodeDir || episodeDir === currentEpisodeDir) {
+          setAiAnalysisProgressUi(true, job);
+        }
         setStatusLine(
           lineId,
           `🧠 AI analysis running in the background... (${
@@ -5044,7 +5118,7 @@ async function pollAiAnalysis(episodeDir) {
   }
 }
 
-function startAiAnalysisPolling(episodeDir) {
+function startAiAnalysisPolling(episodeDir, { initialJob = null } = {}) {
   const normalizedEpisodeDir = String(episodeDir || "").trim();
   if (!normalizedEpisodeDir) {
     return;
@@ -5052,9 +5126,15 @@ function startAiAnalysisPolling(episodeDir) {
   if (activeAiAnalysisPoll?.episodeDir === normalizedEpisodeDir) {
     return;
   }
+  if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+    setAiAnalysisProgressUi(true, initialJob);
+  }
   const promise = pollAiAnalysis(normalizedEpisodeDir).finally(() => {
     if (activeAiAnalysisPoll?.episodeDir === normalizedEpisodeDir) {
       activeAiAnalysisPoll = null;
+    }
+    if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+      setAiAnalysisProgressUi(false);
     }
   });
   activeAiAnalysisPoll = { episodeDir: normalizedEpisodeDir, promise };
@@ -5067,13 +5147,13 @@ function resumeAiAnalysisPollingFromDiscover(discovered) {
   }
   const episodeDir = String(discovered.episodeDir || "").trim();
   if (episodeDir) {
-    startAiAnalysisPolling(episodeDir);
+    startAiAnalysisPolling(episodeDir, { initialJob: job });
   }
 }
 
 function startVideoStatusPolling(
   episodeDir,
-  { startMessage = "", onComplete = null } = {},
+  { startMessage = "", initialMp4 = null, onComplete = null } = {},
 ) {
   const normalizedEpisodeDir = String(episodeDir || "").trim();
   if (!normalizedEpisodeDir) {
@@ -5092,6 +5172,9 @@ function startVideoStatusPolling(
 
   activeVideoEpisodeDir = normalizedEpisodeDir;
   setVideoRenderUiState(true);
+  if (!currentEpisodeDir || currentEpisodeDir === normalizedEpisodeDir) {
+    setVideoRenderProgressUi(true, initialMp4);
+  }
   if (startMessage) {
     addStatus(startMessage);
   }
@@ -5184,6 +5267,8 @@ restartProcessButton.addEventListener("click", async () => {
   titleSuggestionsManualOpen = false;
   titleSuggestionsSection.style.display = "none";
   setClipGenerationProgressUi(false);
+  setVideoRenderProgressUi(false);
+  setAiAnalysisProgressUi(false);
   updateClipsTabSummary();
   setProcessActionsVisibility();
   renderTranscriptFixSection();
@@ -6571,6 +6656,8 @@ function loadEpisodeFromPicker(episode) {
   shownotesLinksSection.style.display = "none";
   renderClipSuggestions([]);
   setClipGenerationProgressUi(false);
+  setVideoRenderProgressUi(false);
+  setAiAnalysisProgressUi(false);
   updateClipsTabSummary();
   setProcessActionsVisibility();
   // The override fields on screen belong to the old episode too - cleared, so
