@@ -339,6 +339,64 @@ assert.ok(clipProgressText.textContent.includes("2/6 done"));
 setClipGenerationProgressUi(false);
 assert.equal(clipProgressPanel.style.display, "none");
 
+const { setVideoRenderProgressUi, setAiAnalysisProgressUi } = context;
+const videoProgressPanel = document.getElementById("video-render-progress");
+const videoProgressText = document.getElementById("video-render-progress-text");
+const videoProgressPercent = document.getElementById(
+  "video-render-progress-percent",
+);
+const videoProgressFill = document.getElementById("video-render-progress-fill");
+
+setVideoRenderProgressUi(true, {
+  phase: "segments",
+  current: 3,
+  total: 10,
+  percent: 42,
+  etaSeconds: 125,
+});
+assert.equal(videoProgressPanel.style.display, "block");
+assert.equal(videoProgressPercent.textContent, "42%");
+assert.equal(videoProgressFill.style.width, "42%");
+assert.ok(videoProgressText.textContent.includes("segment 3/10"));
+assert.ok(videoProgressText.textContent.includes("ETA 2m 5s"));
+
+setVideoRenderProgressUi(true, { phase: "mux", percent: 97 });
+assert.ok(videoProgressText.textContent.includes("muxing audio/video"));
+assert.equal(videoProgressFill.style.width, "97%");
+
+setVideoRenderProgressUi(false);
+assert.equal(videoProgressPanel.style.display, "none");
+
+const aiProgressPanel = document.getElementById("ai-analysis-progress");
+const aiProgressText = document.getElementById("ai-analysis-progress-text");
+const aiProgressPercent = document.getElementById(
+  "ai-analysis-progress-percent",
+);
+const aiProgressFill = document.getElementById("ai-analysis-progress-fill");
+
+setAiAnalysisProgressUi(true, { stage: "transcript-check" });
+assert.equal(aiProgressPanel.style.display, "block");
+assert.equal(aiProgressPercent.textContent, "1/3");
+assert.equal(aiProgressFill.style.width, "15%");
+assert.ok(aiProgressText.textContent.includes("checking the transcript"));
+
+setAiAnalysisProgressUi(true, { stage: "clip-selection" });
+assert.equal(aiProgressPercent.textContent, "2/3");
+assert.equal(aiProgressFill.style.width, "50%");
+assert.ok(aiProgressText.textContent.includes("picking clips"));
+
+setAiAnalysisProgressUi(true, {
+  stage: "social-posts",
+  note: "waiting for API quota, resuming 20:30:00",
+});
+assert.equal(aiProgressPercent.textContent, "3/3");
+assert.equal(aiProgressFill.style.width, "85%");
+assert.ok(aiProgressText.textContent.includes("paused"));
+assert.ok(aiProgressText.textContent.includes("waiting for API quota"));
+
+setAiAnalysisProgressUi(false);
+assert.equal(aiProgressPanel.style.display, "none");
+
 // Release checklist clips status covers suggested, generating, rendered, and scheduled.
 assert.equal(formatPublishClipsState({}).text, "No clip suggestions yet.");
 assert.ok(
