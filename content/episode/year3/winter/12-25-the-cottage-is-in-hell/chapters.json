@@ -1,0 +1,49 @@
+{
+  "version": "1.2.0",
+  "chapters": [
+    {
+      "startTime": 0,
+      "title": "Theme Tune"
+    },
+    {
+      "startTime": 30.224,
+      "title": "Intro"
+    },
+    {
+      "startTime": 99.665,
+      "title": "What Have We Been Up To"
+    },
+    {
+      "startTime": 285.135,
+      "title": "Doomsday Talk",
+      "toc": false
+    },
+    {
+      "startTime": 1222.038,
+      "title": "Game News"
+    },
+    {
+      "startTime": 1228.597,
+      "title": "Fields Of Mistria",
+      "toc": false
+    },
+    {
+      "startTime": 1258.444,
+      "title": "Sun Haven",
+      "toc": false
+    },
+    {
+      "startTime": 1324.496,
+      "title": "Village In The Shade"
+    },
+    {
+      "startTime": 3704.375,
+      "title": "Spoiler Zone",
+      "toc": false
+    },
+    {
+      "startTime": 4753.448,
+      "title": "Outro"
+    }
+  ]
+}
