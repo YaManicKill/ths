@@ -397,6 +397,53 @@ assert.ok(aiProgressText.textContent.includes("waiting for API quota"));
 setAiAnalysisProgressUi(false);
 assert.equal(aiProgressPanel.style.display, "none");
 
+// Buffer early-schedule gate and open-day slot assignment.
+const {
+  getBufferEarlyScheduleBlock,
+  getAvailableBufferDayOptions,
+} = context;
+
+const earlyBlock = getBufferEarlyScheduleBlock(
+  "2026-12-30T19:00:00+00:00",
+  new Date("2026-12-26T15:00:00Z"),
+);
+assert.ok(earlyBlock, "scheduling 4 days early should be blocked");
+assert.equal(earlyBlock.daysUntil, 4);
+assert.equal(
+  getBufferEarlyScheduleBlock(
+    "2026-12-30T19:00:00+00:00",
+    new Date("2026-12-27T10:00:00Z"),
+  ),
+  null,
+  "scheduling 3 calendar days early should be allowed",
+);
+
+const weekOptions = [
+  { value: "2026-12-24", label: "Thu 24 Dec" },
+  { value: "2026-12-25", label: "Fri 25 Dec" },
+  { value: "2026-12-26", label: "Sat 26 Dec" },
+  { value: "2026-12-27", label: "Sun 27 Dec" },
+  { value: "2026-12-28", label: "Mon 28 Dec" },
+  { value: "2026-12-29", label: "Tue 29 Dec" },
+];
+const openOptions = getAvailableBufferDayOptions(
+  weekOptions,
+  new Set(["2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]),
+);
+assert.deepEqual(
+  openOptions.map((option) => option.value),
+  ["2026-12-28", "2026-12-29"],
+  "remaining clips should use Monday and Tuesday when Thu-Sun are booked",
+);
+assert.deepEqual(
+  getAvailableBufferDayOptions(
+    weekOptions,
+    new Set(weekOptions.map((option) => option.value)),
+  ).length,
+  weekOptions.length,
+  "falls back to full list when every day is already booked",
+);
+
 // Release checklist clips status covers suggested, generating, rendered, and scheduled.
 assert.equal(formatPublishClipsState({}).text, "No clip suggestions yet.");
 assert.ok(

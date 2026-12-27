@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const {
   createBufferVideoPost,
+  getBufferEarlyScheduleBlock,
   listBufferChannels,
   resolveBuffer,
   ukEveningToUtcIso,
@@ -26,6 +27,35 @@ test("resolveBuffer requires an api key", () => {
   assert.deepStrictEqual(resolveBuffer({ buffer: { apiKey: "k" } }), {
     apiKey: "k",
   });
+});
+
+test("getBufferEarlyScheduleBlock blocks scheduling more than 3 days before publish", () => {
+  const publish = "2026-12-30T19:00:00+00:00";
+
+  const fourDaysEarly = getBufferEarlyScheduleBlock(
+    publish,
+    new Date("2026-12-26T12:00:00Z"),
+  );
+  assert.ok(fourDaysEarly, "4 days early must be blocked");
+  assert.strictEqual(fourDaysEarly.daysUntil, 4);
+  assert.ok(fourDaysEarly.unlockDateLabel.includes("Sun 27 Dec"));
+  assert.ok(fourDaysEarly.message.includes("Too early to schedule clips"));
+
+  assert.strictEqual(
+    getBufferEarlyScheduleBlock(publish, new Date("2026-12-27T08:00:00Z")),
+    null,
+    "exactly 3 calendar days before publish must be allowed",
+  );
+  assert.strictEqual(
+    getBufferEarlyScheduleBlock(publish, new Date("2026-12-30T19:00:00Z")),
+    null,
+    "publish day must be allowed",
+  );
+  assert.strictEqual(
+    getBufferEarlyScheduleBlock(publish, new Date("2027-01-02T12:00:00Z")),
+    null,
+    "past episodes must be allowed",
+  );
 });
 
 test("createBufferVideoPost sends the scheduled video post", async () => {

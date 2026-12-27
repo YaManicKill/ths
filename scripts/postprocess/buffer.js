@@ -167,10 +167,66 @@ function ukEveningToUtcIso(dateString, hour = 19) {
   return new Date(naiveUtc.getTime() - offsetMinutes * 60_000).toISOString();
 }
 
+const BUFFER_MAX_DAYS_BEFORE_PUBLISH = 3;
+
+function getLondonDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function dateKeyToUtcMidnightMs(dateKey) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey || ""));
+  if (!match) {
+    return NaN;
+  }
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function getBufferEarlyScheduleBlock(publishValue, now = new Date()) {
+  const publishKey = getLondonDateKey(publishValue);
+  const todayKey = getLondonDateKey(now);
+  if (!publishKey || !todayKey) {
+    return null;
+  }
+  const daysUntil = Math.round(
+    (dateKeyToUtcMidnightMs(publishKey) - dateKeyToUtcMidnightMs(todayKey)) /
+      86_400_000,
+  );
+  if (daysUntil <= BUFFER_MAX_DAYS_BEFORE_PUBLISH) {
+    return null;
+  }
+  const unlockDate = new Date(
+    dateKeyToUtcMidnightMs(publishKey) -
+      BUFFER_MAX_DAYS_BEFORE_PUBLISH * 86_400_000 +
+      12 * 3_600_000,
+  );
+  const unlockDateLabel = unlockDate.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/London",
+  });
+  return {
+    daysUntil,
+    unlockDateLabel,
+    message: `Too early to schedule clips — this episode goes out in ${daysUntil} days (scheduling opens ${unlockDateLabel}, ${BUFFER_MAX_DAYS_BEFORE_PUBLISH} days before release, so Buffer's free-plan cap isn't exceeded).`,
+  };
+}
+
 module.exports = {
   BUFFER_ENDPOINT,
+  BUFFER_MAX_DAYS_BEFORE_PUBLISH,
   bufferGraphql,
   createBufferVideoPost,
+  getBufferEarlyScheduleBlock,
   listBufferChannels,
   resolveBuffer,
   ukEveningToUtcIso,

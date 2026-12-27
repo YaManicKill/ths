@@ -3363,9 +3363,79 @@ function resumeClipStatusPollingFromDiscover(discovered) {
 // One dated video post per clip per channel; Buffer holds the schedule once
 // created, so nothing here needs to be running when the posts go out.
 
+const BUFFER_MAX_DAYS_BEFORE_PUBLISH = 3;
+
 let bufferChannelsCache = null;
 let bufferDayOptionsCache = [];
+let bufferBookedDatesCache = new Set();
 let draggedBufferRow = null;
+
+function formatLondonDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function dateKeyToUtcMidnightMs(dateKey) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey || ""));
+  if (!match) {
+    return NaN;
+  }
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function getBufferEarlyScheduleBlock(publishValue, now = new Date()) {
+  const publishKey = formatLondonDateKey(publishValue);
+  const todayKey = formatLondonDateKey(now);
+  if (!publishKey || !todayKey) {
+    return null;
+  }
+  const daysUntil = Math.round(
+    (dateKeyToUtcMidnightMs(publishKey) - dateKeyToUtcMidnightMs(todayKey)) /
+      86_400_000,
+  );
+  if (daysUntil <= BUFFER_MAX_DAYS_BEFORE_PUBLISH) {
+    return null;
+  }
+  const unlockDate = new Date(
+    dateKeyToUtcMidnightMs(publishKey) -
+      BUFFER_MAX_DAYS_BEFORE_PUBLISH * 86_400_000 +
+      12 * 3_600_000,
+  );
+  const unlockDateLabel = unlockDate.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "Europe/London",
+  });
+  return {
+    daysUntil,
+    unlockDateLabel,
+    message: `Too early to schedule clips — this episode goes out in ${daysUntil} days (scheduling opens ${unlockDateLabel}, ${BUFFER_MAX_DAYS_BEFORE_PUBLISH} days before release, so Buffer's free-plan cap isn't exceeded).`,
+  };
+}
+
+function getAvailableBufferDayOptions(dayOptions, bookedDates) {
+  const booked =
+    bookedDates && typeof bookedDates.has === "function"
+      ? bookedDates
+      : new Set();
+  const available = (Array.isArray(dayOptions) ? dayOptions : []).filter(
+    (option) => !booked.has(option.value),
+  );
+  return available.length > 0
+    ? available
+    : Array.isArray(dayOptions)
+      ? dayOptions
+      : [];
+}
 
 // Brand icons (Simple Icons paths), inline so the page stays dependency-free.
 // Unmapped services fall back to their name as text.
@@ -3416,6 +3486,14 @@ function updateBufferScheduleButtonState() {
   const captionOf = (row) => row.querySelector("textarea")?.value.trim() || "";
 
   const problems = [];
+  const earlyBlock = getBufferEarlyScheduleBlock(
+    form.elements.namedItem("publishDate")?.value || "",
+  );
+  if (earlyBlock) {
+    problems.push(
+      `too early (${earlyBlock.daysUntil} days before release; opens ${earlyBlock.unlockDateLabel})`,
+    );
+  }
   if (tickedChannels.length === 0) {
     problems.push("no channel is ticked");
   }
@@ -3439,6 +3517,10 @@ function updateBufferScheduleButtonState() {
 }
 
 function updateBufferDayLabels() {
+  const slotOptions = getAvailableBufferDayOptions(
+    bufferDayOptionsCache,
+    bufferBookedDatesCache,
+  );
   let slot = 0;
   for (const row of bufferScheduleList.querySelectorAll("[data-file-name]")) {
     const dayLabel = row.querySelector(".buffer-day");
@@ -3451,8 +3533,13 @@ function updateBufferDayLabels() {
       delete row.dataset.date;
       continue;
     }
-    const option =
-      bufferDayOptionsCache[Math.min(slot, bufferDayOptionsCache.length - 1)];
+    if (slotOptions.length === 0) {
+      dayLabel.textContent = "no date available";
+      dayLabel.style.color = "#94a3b8";
+      delete row.dataset.date;
+      continue;
+    }
+    const option = slotOptions[Math.min(slot, slotOptions.length - 1)];
     slot += 1;
     dayLabel.textContent = `posts ${option.label}, 7pm`;
     dayLabel.style.color = "";
@@ -3631,8 +3718,26 @@ async function renderBufferSchedulePanel() {
     return;
   }
   bufferDayOptionsCache = dayOptions;
-  bufferScheduleNote.textContent =
-    "Drag to reorder - the top ticked clip posts Thursday, then one per day through Tuesday.";
+  bufferBookedDatesCache = new Set(
+    schedule.map((entry) => formatLondonDateKey(entry.dueAt)).filter(Boolean),
+  );
+  const earlyBlock = getBufferEarlyScheduleBlock(
+    form.elements.namedItem("publishDate")?.value || "",
+  );
+  if (earlyBlock) {
+    bufferScheduleNote.textContent = `⚠ ${earlyBlock.message}`;
+    bufferScheduleNote.style.color = "#fbbf24";
+  } else if (
+    dayOptions.some((option) => bufferBookedDatesCache.has(option.value))
+  ) {
+    bufferScheduleNote.textContent =
+      "Drag to reorder - ticked clips fill the next open days through Tuesday.";
+    bufferScheduleNote.style.color = "#94a3b8";
+  } else {
+    bufferScheduleNote.textContent =
+      "Drag to reorder - the top ticked clip posts Thursday, then one per day through Tuesday.";
+    bufferScheduleNote.style.color = "#94a3b8";
+  }
 
   let channels;
   try {
@@ -5269,6 +5374,7 @@ restartProcessButton.addEventListener("click", async () => {
   setClipGenerationProgressUi(false);
   setVideoRenderProgressUi(false);
   setAiAnalysisProgressUi(false);
+  bufferBookedDatesCache = new Set();
   updateClipsTabSummary();
   setProcessActionsVisibility();
   renderTranscriptFixSection();
@@ -6658,6 +6764,7 @@ function loadEpisodeFromPicker(episode) {
   setClipGenerationProgressUi(false);
   setVideoRenderProgressUi(false);
   setAiAnalysisProgressUi(false);
+  bufferBookedDatesCache = new Set();
   updateClipsTabSummary();
   setProcessActionsVisibility();
   // The override fields on screen belong to the old episode too - cleared, so
