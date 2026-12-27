@@ -67,6 +67,7 @@ const {
 } = require("../spaces");
 const {
   createBufferVideoPost,
+  getBufferEarlyScheduleBlock,
   listBufferChannels,
   resolveBuffer,
   ukEveningToUtcIso,
@@ -2967,6 +2968,11 @@ function startServer({
         }
 
         const config = loadPostprocessConfig(repoRoot);
+        const earlyBlock = getBufferEarlyScheduleBlock(discovered.dateString);
+        if (earlyBlock) {
+          stream.error(earlyBlock.message);
+          return;
+        }
         const buffer = resolveBuffer(config);
         if (!buffer) {
           stream.error(
