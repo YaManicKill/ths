@@ -31,7 +31,7 @@
   "homepage": "https://harvestseason.club/",
   "dependencies": {
     "hugo-bin": "0.171.2",
-    "rimraf": "6.1.6",
+    "rimraf": "6.1.7",
     "saxes": "^6.0.0"
   },
   "devDependencies": {
