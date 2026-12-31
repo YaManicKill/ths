@@ -9,11 +9,14 @@
     </div>
     <div class="clock">
       <span class="elapsed">0:00</span>
-      <select aria-label="Playback speed">
+      <div class="speed">
+        <button type="button" class="speed-toggle" aria-expanded="false" aria-controls="speed-options">1×</button>
+        <div id="speed-options" role="group" aria-label="Playback speed" hidden>
         {{ range slice "0.5" "0.75" "1" "1.25" "1.5" "1.75" "2" }}
-          <option value="{{ . }}" {{ if eq . "1" }}selected{{ end }}>{{ . }}×</option>
+          <button type="button" value="{{ . }}">{{ . }}×</button>
         {{ end }}
-      </select>
+        </div>
+      </div>
       <span class="duration"></span>
     </div>
     <div class="transport">

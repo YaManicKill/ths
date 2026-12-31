@@ -26,7 +26,8 @@ function setupPlayer() {
   const get = (selector) => player.querySelector(selector);
   const play = get(".play");
   const range = get("input");
-  const speed = get("select");
+  const speed = get(".speed-toggle");
+  const options = get("#speed-options");
   const previous = get(".prev");
   const next = get(".next");
   const more = get(".more");
@@ -127,7 +128,43 @@ function setupPlayer() {
     }
   };
   range.oninput = () => seek(Number(range.value));
-  speed.onchange = () => { audio.playbackRate = Number(speed.value); };
+  function showSpeeds(open) {
+    options.hidden = !open;
+    speed.setAttribute("aria-expanded", String(open));
+  }
+
+  function syncSpeed() {
+    speed.textContent = audio.playbackRate + "×";
+    speed.setAttribute("aria-label", "Playback speed " + speed.textContent);
+    for (const button of options.children) {
+      button.setAttribute("aria-pressed", String(Number(button.value) === audio.playbackRate));
+    }
+  }
+
+  speed.onclick = () => showSpeeds(options.hidden);
+  for (const button of options.children) {
+    button.onclick = () => {
+      audio.defaultPlaybackRate = audio.playbackRate = Number(button.value);
+      syncSpeed();
+      showSpeeds(false);
+      speed.focus({ preventScroll: true });
+    };
+  }
+  const speedControl = get(".speed");
+  speedControl.onkeydown = (event) => {
+    if (event.key === "Escape") {
+      showSpeeds(false);
+      speed.focus();
+    }
+  };
+  document.addEventListener("click", (event) => {
+    if (!speedControl.contains(event.target)) showSpeeds(false);
+  });
+  speedControl.onfocusout = (event) => {
+    if (event.relatedTarget && !speedControl.contains(event.relatedTarget)) showSpeeds(false);
+  };
+  audio.addEventListener("ratechange", syncSpeed);
+  syncSpeed();
   get(".back").onclick = () => seek(audio.currentTime - 15);
   get(".forward").onclick = () => seek(audio.currentTime + 30);
   previous.onclick = () => seek(chapters[current - 1].startTime);
