@@ -78,7 +78,7 @@ function getMatch(content, regex) {
 
 function toSeconds(duration) {
   const parts = duration.split(":").map(Number);
-  const [hours, minutes, seconds] = parts;
+  const [seconds, minutes, hours = 0] = parts.reverse();
   return hours * 3600 + minutes * 60 + seconds;
 }
 
@@ -262,7 +262,7 @@ function getEpisodeData() {
     const content = fs.readFileSync(filePath, "utf8");
     const durationText = getMatch(
       content,
-      /^podcast_duration:\s*"?([0-9]{1,2}:[0-9]{2}:[0-9]{2})"?/m,
+      /^podcast_duration:\s*"?((?:[0-9]{1,2}:)?[0-5][0-9]:[0-5][0-9])"?\s*$/m,
     );
 
     if (!durationText) {
