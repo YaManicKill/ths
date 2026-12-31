@@ -1,0 +1,38 @@
+.chapter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.chapter-controls button {
+  font: inherit;
+  font-size: .85rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid;
+  border-radius: .35rem;
+  padding: .3rem .6rem;
+  cursor: pointer;
+}
+.chapter-controls button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.episode-chapters {
+  list-style: none;
+  padding: 0;
+}
+.theme-base-0f .episode-chapters a {
+  display: flex;
+  gap: .8rem;
+  padding: .25rem .5rem;
+  border-radius: .25rem;
+  color: inherit;
+}
+.episode-chapters span {
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+}
+.episode-chapters a[aria-current] {
+  background: #fdce66;
+  color: #222;
+}

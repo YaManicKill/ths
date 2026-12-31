@@ -1,0 +1,43 @@
+{{ define "main" -}}
+<link rel="stylesheet" href="{{ "css/chapters.css" | relURL }}">
+<div class="post">
+  <h1>{{ .Title }}</h1>
+  <span class="post-date">{{ .Date.Format "Mon, Jan 2, 2006" }}</span>
+  <span class="post-date">{{ if isset .Params "year"}}Year {{ .Params.year }}, {{end}}{{ if eq (.Params.episode_type | default "full") "trailer" }}Trailer{{ else }}{{ if isset .Params "seasonname"}}{{ .Params.seasonname }}{{ else }}Episode{{ end }} {{ .Params.episode }}{{ end }}</span>
+  {{ if isset .Params "tags" }}
+  <div class="post-tags">
+    <span>Tags: </span>
+    {{ range .Params.tags }}
+    <a href="{{ "/tags/" | relLangURL }}{{ . | urlize }}/">{{ . }}</a>{{ if not (eq . (index $.Params.tags (sub (len $.Params.tags) 1))) }}, {{ end }}
+    {{ end }}
+  </div>
+  {{ end }}
+  <audio controls preload="metadata">
+    <source src="https://r.zencastr.com/r/dts.podtrac.com/redirect.mp3/ymk.nyc3.digitaloceanspaces.com/{{ .Params.podcast }}" type="audio/mpeg" />
+    <a href="https://r.zencastr.com/r/dts.podtrac.com/redirect.mp3/ymk.nyc3.digitaloceanspaces.com/{{ .Params.podcast }}">{{ title .Title }}</a>
+  </audio>
+  {{ with .Resources.GetMatch "chapters.json" }}
+    <script type="application/json" id="chapter-data">{{ (transform.Unmarshal .).chapters }}</script>
+  {{ end }}
+  <script defer src="{{ "js/chapters.js" | relURL }}"></script>
+
+  <p>
+    {{ .Description }}
+  </p>
+  {{ .Content }}
+  {{/* Newer episodes keep the transcript as a bundle resource rather than in the page body, so it is
+       rendered here for the web but never reaches the RSS item description, which is built from .Content. */}}
+  {{ with .Resources.GetMatch "transcript.md" }}
+  <h1 id="transcript">Transcript</h1>
+  {{ .Content }}
+  {{ else with .Resources.GetMatch "transcript.txt" }}
+  <h1 id="transcript">Transcript</h1>
+  {{ .Content | markdownify }}
+  {{ end }}
+</div>
+
+{{ if .Site.Config.Services.Disqus.Shortname -}}
+<h2>Comments</h2>
+{{ template "_internal/disqus.html" . }}
+{{- end }}
+{{- end }}
