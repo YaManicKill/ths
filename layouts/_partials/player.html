@@ -1,0 +1,33 @@
+<section class="player" aria-label="Episode player" hidden data-duration="{{ .Params.podcast_duration }}">
+  <div class="deck">
+    <img src="{{ "images/logo.png" | relURL }}" alt="" width="160" height="160">
+    <strong>{{ .Title }}</strong>
+    <div class="now"></div>
+    <div class="timeline">
+      <div class="markers"></div>
+      <input type="range" aria-label="Playback position" min="0" value="0" step="1">
+    </div>
+    <div class="clock">
+      <span class="elapsed">0:00</span>
+      <select aria-label="Playback speed">
+        {{ range slice "0.5" "0.75" "1" "1.25" "1.5" "1.75" "2" }}
+          <option value="{{ . }}" {{ if eq . "1" }}selected{{ end }}>{{ . }}×</option>
+        {{ end }}
+      </select>
+      <span class="duration"></span>
+    </div>
+    <div class="transport">
+      <button type="button" class="prev" aria-label="Previous chapter"><svg viewBox="0 0 24 24"><path d="M4 5h2v14H4zM20 5 8 12l12 7z"/></svg></button>
+      <button type="button" class="back" aria-label="Back 15 seconds"><svg viewBox="0 0 24 24"><path d="M5 7a9 9 0 1 1-2 7M5 2v5h5"/></svg>15</button>
+      <button type="button" class="play" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg></button>
+      <button type="button" class="forward" aria-label="Forward 30 seconds"><svg viewBox="0 0 24 24"><path d="M19 7a9 9 0 1 0 2 7M19 2v5h-5"/></svg>30</button>
+      <button type="button" class="next" aria-label="Next chapter"><svg viewBox="0 0 24 24"><path d="M18 5h2v14h-2zM4 5v14l12-7z"/></svg></button>
+    </div>
+  </div>
+  <div role="status"></div>
+  <div class="chapter-panel" hidden>
+    <strong>Chapters</strong>
+    <ol id="episode-chapters"></ol>
+    <button type="button" class="more" aria-controls="episode-chapters" aria-expanded="false"></button>
+  </div>
+</section>

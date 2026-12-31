@@ -10,79 +10,150 @@ function parseTimings(text) {
   });
 }
 
-function setupChapters() {
+function clock(seconds) {
+  const padded = new Date(Math.floor(seconds) * 1000).toISOString().slice(11, 19);
+  return padded.replace(/^(00:)?0?/, "");
+}
+
+function firstVisible(current, count) {
+  return Math.max(0, Math.min(current - 1, count - 3));
+}
+
+function setupPlayer() {
   const audio = document.querySelector(".post audio");
+  const player = document.querySelector(".player");
+  if (!audio || !player) return;
+  const get = (selector) => player.querySelector(selector);
+  const play = get(".play");
+  const range = get("input");
+  const speed = get("select");
+  const previous = get(".prev");
+  const next = get(".next");
+  const more = get(".more");
+  const status = get('[role="status"]');
+  const declared = player.dataset.duration.split(":").reduce((n, part) => n * 60 + Number(part), 0);
+
   let timings = document.querySelector("#timings + p");
   while (timings?.matches("p") && !/^\[?\d+:/.test(timings.textContent.trim())) {
     timings = timings.nextElementSibling;
   }
-  if (!audio || !timings?.matches("p")) return;
-
   const data = document.getElementById("chapter-data");
-  const chapters = data ? JSON.parse(data.textContent).filter((chapter) => chapter.toc !== false) : parseTimings(timings.innerText);
-  if (!chapters.length) return;
-
-  const controls = document.createElement("div");
-  controls.className = "chapter-controls";
-  const list = document.createElement("ol");
-  list.className = "episode-chapters";
+  const chapters = data
+    ? JSON.parse(data.textContent).filter((chapter) => chapter.toc !== false)
+    : parseTimings(timings?.matches("p") ? timings.innerText : "");
   let current;
+  let expanded = false;
 
-  function jump(index) {
-    audio.currentTime = chapters[index].startTime;
+  function seek(seconds) {
+    audio.currentTime = Math.max(0, Math.min(seconds, Number(range.max)));
     update();
   }
-
-  function button(label, step) {
-    const el = document.createElement("button");
-    el.type = "button";
-    el.textContent = label;
-    el.onclick = () => jump(current + step);
-    controls.append(el);
-    return el;
-  }
-  const previous = button("Previous chapter", -1);
-  const next = button("Next chapter", 1);
-  audio.after(controls);
 
   const links = chapters.map(({ startTime, title }, index) => {
     const row = document.createElement("li");
     const link = document.createElement("a");
     link.href = "#t=" + startTime;
+    link.dataset.number = String(index + 1).padStart(2, "0");
     const time = document.createElement("span");
-    time.textContent = new Date(startTime * 1000).toISOString().slice(11, 19);
-    link.append(time, title);
+    time.textContent = clock(startTime);
+    link.append(title, time);
     link.onclick = (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       if (location.hash !== link.hash) history.pushState(null, "", link.hash);
-      jump(index);
+      seek(startTime);
     };
     row.append(link);
-    list.append(row);
+    get("ol").append(row);
+    if (index) {
+      const marker = document.createElement("i");
+      marker.style.left = (100 * startTime / declared) + "%";
+      get(".markers").append(marker);
+    }
     return link;
   });
-  timings.replaceWith(list);
+
+  function showChapters() {
+    const first = firstVisible(current, chapters.length);
+    links.forEach((link, index) => {
+      link.parentElement.hidden = !expanded && (index < first || index >= first + 3);
+    });
+    more.setAttribute("aria-expanded", String(expanded));
+    more.textContent = expanded ? "Show fewer chapters ⌃" : `Show all ${links.length} chapters ⌄`;
+  }
 
   function update() {
-    const index = chapters.findLastIndex(({ startTime }) => startTime <= audio.currentTime);
+    const seconds = audio.currentTime;
+    range.value = Math.floor(seconds);
+    range.style.setProperty("--played", (100 * seconds / range.max) + "%");
+    get(".elapsed").textContent = clock(seconds);
+    range.setAttribute("aria-valuetext", clock(seconds));
+    const index = chapters.findLastIndex(({ startTime }) => startTime <= seconds);
     if (index === current) return;
     links[current]?.removeAttribute("aria-current");
     current = index;
     links[current]?.setAttribute("aria-current", "true");
+    get(".now").textContent = current < 0 ? "" :
+      `${current + 1} / ${chapters.length}　${chapters[current].title}`;
     previous.disabled = current <= 0;
     next.disabled = current === chapters.length - 1;
+    showChapters();
   }
+
+  function durationChanged() {
+    const duration = Number.isFinite(audio.duration) ? audio.duration : declared;
+    range.max = Math.ceil(duration);
+    get(".duration").textContent = clock(duration);
+    update();
+  }
+
+  function playbackChanged() {
+    play.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+    get(".play path").setAttribute("d", audio.paused ? "M6 4v16l14-8z" : "M5 4h5v16H5zM14 4h5v16h-5z");
+  }
+
   function seekFromHash() {
     const match = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/);
-    if (match && Number.isFinite(Number(match[1]))) audio.currentTime = Number(match[1]);
+    if (match && Number.isFinite(Number(match[1]))) seek(Number(match[1]));
   }
+
+  play.onclick = async () => {
+    if (!audio.paused) return audio.pause();
+    status.textContent = "";
+    try {
+      await audio.play();
+    } catch (error) {
+      if (error.name !== "AbortError") status.textContent = "Unable to play this episode. Please try again.";
+    }
+  };
+  range.oninput = () => seek(Number(range.value));
+  speed.onchange = () => { audio.playbackRate = Number(speed.value); };
+  get(".back").onclick = () => seek(audio.currentTime - 15);
+  get(".forward").onclick = () => seek(audio.currentTime + 30);
+  previous.onclick = () => seek(chapters[current - 1].startTime);
+  next.onclick = () => seek(chapters[current + 1].startTime);
+  more.onclick = () => {
+    expanded = !expanded;
+    showChapters();
+  };
+  previous.hidden = next.hidden = get(".chapter-panel").hidden = !links.length;
+  more.hidden = links.length <= 3;
   audio.addEventListener("timeupdate", update);
   audio.addEventListener("seeking", update);
+  audio.addEventListener("durationchange", durationChanged);
+  audio.addEventListener("play", playbackChanged);
+  audio.addEventListener("pause", playbackChanged);
   window.addEventListener("hashchange", seekFromHash);
+  durationChanged();
   seekFromHash();
-  update();
+  playbackChanged();
+  if (links.length && timings?.matches("p")) {
+    timings.remove();
+    document.querySelector("#timings").remove();
+  }
+  audio.controls = false;
+  player.hidden = false;
 }
 
-if (typeof document !== "undefined") setupChapters();
-else module.exports = { parseTimings };
+if (typeof document !== "undefined") setupPlayer();
+else module.exports = { parseTimings, clock, firstVisible };

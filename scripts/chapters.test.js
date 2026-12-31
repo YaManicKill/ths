@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseTimings } = require("../static/js/chapters");
+const { parseTimings, clock, firstVisible } = require("../static/js/chapters");
 
 test("reads legacy timestamps and preserves punctuation in titles", () => {
   assert.deepEqual(parseTimings("[00:30] Intro\n[01:02:03] News: games\n01:03:00: Outro"), [
@@ -14,4 +14,14 @@ test("a backwards timestamp cannot override later chapters", () => {
   assert.deepEqual(parseTimings("[50:55] Review\n[28:25] Outro"), [
     { startTime: 3055, title: "Review" },
   ]);
+});
+
+test("player timestamps keep minutes and seconds across the hour", () => {
+  assert.deepEqual([0, 30.224, 849, 3600, 6138].map(clock),
+    ["0:00", "0:30", "14:09", "1:00:00", "1:42:18"]);
+});
+
+test("collapsed chapter window stays centred until either end", () => {
+  assert.deepEqual([-1, 0, 4, 7].map(i => firstVisible(i, 8)), [0, 0, 3, 5]);
+  assert.equal(firstVisible(1, 2), 0);
 });

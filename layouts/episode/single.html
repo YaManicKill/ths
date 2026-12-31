@@ -16,6 +16,7 @@
     <source src="https://r.zencastr.com/r/dts.podtrac.com/redirect.mp3/ymk.nyc3.digitaloceanspaces.com/{{ .Params.podcast }}" type="audio/mpeg" />
     <a href="https://r.zencastr.com/r/dts.podtrac.com/redirect.mp3/ymk.nyc3.digitaloceanspaces.com/{{ .Params.podcast }}">{{ title .Title }}</a>
   </audio>
+  {{ partial "player.html" . }}
   {{ with .Resources.GetMatch "chapters.json" }}
     <script type="application/json" id="chapter-data">{{ (transform.Unmarshal .).chapters }}</script>
   {{ end }}
