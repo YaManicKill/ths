@@ -143,3 +143,35 @@
   .player .transport { gap: 1cqw; }
   .theme-base-0f .player li a { padding: 10px 6px; gap: 8px; font-size: 14px; }
 }
+
+.player .resume { text-align: center; margin-bottom: 12px; }
+.player .resume button { color: var(--accent); text-decoration: underline; }
+.player.mini {
+  position: fixed;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 10;
+  margin: 0;
+  padding: 8px;
+  box-shadow: 0 4px 24px #0003;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.player.mini[hidden] { display: none; }
+.mini .transport { margin: 0; gap: 0; }
+.mini .return {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 4px;
+  font-size: 14px;
+}
+.mini .return strong, .mini .return span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini .return span { color: var(--muted); }
+.mini .dismiss { width: 36px; height: 44px; font-size: 22px; }
+body:has(.mini:not([hidden])) { padding-bottom: 96px; }

@@ -19,6 +19,11 @@ function firstVisible(current, count) {
   return Math.max(0, Math.min(current - 1, count - 3));
 }
 
+function savedPosition(value, duration) {
+  const seconds = Number(value);
+  return seconds > 0 && seconds < duration ? seconds : 0;
+}
+
 function setupPlayer() {
   const audio = document.querySelector(".post audio");
   const player = document.querySelector(".player");
@@ -42,10 +47,36 @@ function setupPlayer() {
   const chapters = data
     ? JSON.parse(data.textContent).filter((chapter) => chapter.toc !== false)
     : parseTimings(timings?.matches("p") ? timings.innerText : "");
+  const key = "ths:position:" + player.dataset.guid;
+  const resume = get(".resume");
+  let pending = 0;
+  try {
+    pending = savedPosition(localStorage.getItem(key), declared);
+  } catch { /* Storage may be blocked. */ }
+  resume.hidden = !pending;
+  get(".resume span").textContent = clock(pending);
+  get(".resume button").onclick = () => {
+    seek(0);
+    try { localStorage.removeItem(key); } catch { /* Storage may be blocked. */ }
+    play.focus();
+  };
+  let started = false;
+  let lastSave = 0;
+  function save() {
+    if (!started || pending) return;
+    lastSave = Date.now();
+    try {
+      if (audio.ended || !audio.currentTime) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(audio.currentTime));
+    } catch { /* Keep playback available without storage. */ }
+  }
+
   let current;
   let expanded = false;
 
   function seek(seconds) {
+    pending = 0;
+    resume.hidden = true;
     audio.currentTime = Math.max(0, Math.min(seconds, Number(range.max)));
     update();
   }
@@ -84,7 +115,9 @@ function setupPlayer() {
   }
 
   function update() {
-    const seconds = audio.currentTime;
+    const seconds = pending || audio.currentTime;
+    if (started && !audio.paused && Date.now() - lastSave >= 5000) save();
+    miniTime.textContent = clock(seconds) + " / " + clock(Number(range.max));
     range.value = Math.floor(seconds);
     range.style.setProperty("--played", (100 * seconds / range.max) + "%");
     get(".elapsed").textContent = clock(seconds);
@@ -108,9 +141,54 @@ function setupPlayer() {
     update();
   }
 
+  // Keep the original deck in the document so scrolling never jumps.
+  const mini = document.createElement("section");
+  mini.className = "player mini";
+  mini.hidden = true;
+  mini.setAttribute("aria-label", "Mini player");
+  mini.innerHTML = `<button type="button" class="return" aria-label="Return to episode player"><strong></strong><span></span></button>
+    <div class="transport"></div><button type="button" class="dismiss" aria-label="Hide mini player">×</button>`;
+  const miniTime = mini.querySelector("span");
+  mini.querySelector("strong").textContent = get(".deck strong").textContent;
+  for (const name of [".back", ".play", ".forward"]) {
+    const button = get(name).cloneNode(true);
+    button.onclick = () => get(name).click();
+    mini.querySelector(".transport").append(button);
+  }
+  const miniPlay = mini.querySelector(".play");
+  let dismissed = false;
+  function positionMini() {
+    const rect = get(".deck").getBoundingClientRect();
+    if (rect.bottom > 0) dismissed = false;
+    mini.hidden = !started || audio.ended || dismissed || rect.bottom > 0;
+    if (!mini.hidden) {
+      const bounds = player.getBoundingClientRect();
+      mini.style.left = bounds.left + "px";
+      mini.style.width = bounds.width + "px";
+    }
+  }
+  mini.querySelector(".return").onclick = () => {
+    player.scrollIntoView({ block: "start" });
+    play.focus({ preventScroll: true });
+  };
+  mini.querySelector(".dismiss").onclick = () => {
+    dismissed = true;
+    mini.hidden = true;
+  };
+  document.body.append(mini);
+  window.addEventListener("resize", positionMini);
+  if (window.IntersectionObserver) {
+    new IntersectionObserver(positionMini).observe(get(".deck"));
+  } else {
+    window.addEventListener("scroll", positionMini, { passive: true });
+  }
+
   function playbackChanged() {
     play.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
     get(".play path").setAttribute("d", audio.paused ? "M6 4v16l14-8z" : "M5 4h5v16H5zM14 4h5v16h-5z");
+    miniPlay.setAttribute("aria-label", play.getAttribute("aria-label"));
+    miniPlay.querySelector("path").setAttribute("d", get(".play path").getAttribute("d"));
+    positionMini();
   }
 
   function seekFromHash() {
@@ -118,15 +196,16 @@ function setupPlayer() {
     if (match && Number.isFinite(Number(match[1]))) seek(Number(match[1]));
   }
 
-  play.onclick = async () => {
-    if (!audio.paused) return audio.pause();
+  async function start() {
+    if (pending) seek(pending);
     status.textContent = "";
     try {
       await audio.play();
     } catch (error) {
       if (error.name !== "AbortError") status.textContent = "Unable to play this episode. Please try again.";
     }
-  };
+  }
+  play.onclick = () => audio.paused ? start() : audio.pause();
   range.oninput = () => seek(Number(range.value));
   function showSpeeds(open) {
     options.hidden = !open;
@@ -165,8 +244,8 @@ function setupPlayer() {
   };
   audio.addEventListener("ratechange", syncSpeed);
   syncSpeed();
-  get(".back").onclick = () => seek(audio.currentTime - 15);
-  get(".forward").onclick = () => seek(audio.currentTime + 30);
+  get(".back").onclick = () => seek((pending || audio.currentTime) - 15);
+  get(".forward").onclick = () => seek((pending || audio.currentTime) + 30);
   previous.onclick = () => seek(chapters[current - 1].startTime);
   next.onclick = () => seek(chapters[current + 1].startTime);
   more.onclick = () => {
@@ -178,7 +257,20 @@ function setupPlayer() {
   audio.addEventListener("timeupdate", update);
   audio.addEventListener("seeking", update);
   audio.addEventListener("durationchange", durationChanged);
-  audio.addEventListener("play", playbackChanged);
+  audio.addEventListener("play", () => {
+    started = true;
+    playbackChanged();
+  });
+  audio.addEventListener("pause", save);
+  audio.addEventListener("ended", () => {
+    save();
+    started = false;
+    positionMini();
+  });
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) save();
+  });
   audio.addEventListener("pause", playbackChanged);
   window.addEventListener("hashchange", seekFromHash);
   durationChanged();
@@ -190,7 +282,31 @@ function setupPlayer() {
   }
   audio.controls = false;
   player.hidden = false;
+
+  if (navigator.mediaSession && window.MediaMetadata) {
+    const session = navigator.mediaSession;
+    session.metadata = new MediaMetadata({
+      title: get(".deck strong").textContent,
+      artist: "The Harvest Season",
+      artwork: [{ src: get("img").src, type: "image/png" }],
+    });
+    const actions = {
+      play: start,
+      pause: () => audio.pause(),
+      seekto: ({ seekTime }) => seek(seekTime),
+      seekbackward: ({ seekOffset }) => seek(audio.currentTime - (seekOffset ?? 15)),
+      seekforward: ({ seekOffset }) => seek(audio.currentTime + (seekOffset ?? 30)),
+    };
+    if (links.length) {
+      actions.previoustrack = () => previous.click();
+      actions.nexttrack = () => next.click();
+    }
+    for (const [action, handler] of Object.entries(actions)) {
+      try { session.setActionHandler(action, handler); }
+      catch { /* Supported actions vary by device. */ }
+    }
+  }
 }
 
 if (typeof document !== "undefined") setupPlayer();
-else module.exports = { parseTimings, clock, firstVisible };
+else module.exports = { parseTimings, clock, firstVisible, savedPosition };

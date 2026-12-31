@@ -25,3 +25,11 @@ test("collapsed chapter window stays centred until either end", () => {
   assert.deepEqual([-1, 0, 4, 7].map(i => firstVisible(i, 8)), [0, 0, 3, 5]);
   assert.equal(firstVisible(1, 2), 0);
 });
+
+test("resume accepts only positions inside the episode", () => {
+  const { savedPosition } = require("../static/js/chapters");
+  assert.equal(savedPosition("90.25", 120), 90.25);
+  for (const value of [null, "-1", "0", "120", "150", "NaN"]) {
+    assert.equal(savedPosition(value, 120), 0);
+  }
+});
