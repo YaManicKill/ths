@@ -48,16 +48,25 @@ function setupPosition(audio, player, get, declared, seek) {
   };
   let started = false;
   let lastSave = 0;
+  let savedTime;
   function save() {
-    if (!started || pending) return;
+    // A paused tab can receive pagehide long after another tab saved progress.
+    if (!started || pending !== null) return;
+    const seconds = audio.ended ? 0 : audio.currentTime;
+    if (seconds === savedTime) return;
     lastSave = Date.now();
     try {
-      if (audio.ended || !audio.currentTime) localStorage.removeItem(key);
-      else localStorage.setItem(key, String(audio.currentTime));
+      if (!seconds) localStorage.removeItem(key);
+      else localStorage.setItem(key, String(seconds));
+      savedTime = seconds;
     } catch { /* Keep playback available without storage. */ }
   }
 
-  audio.addEventListener("play", () => { started = true; });
+  audio.addEventListener("play", () => {
+    started = true;
+    savedTime = undefined;
+    save();
+  });
   audio.addEventListener("timeupdate", () => {
     if (!audio.paused && Date.now() - lastSave >= 5000) save();
   });
@@ -342,7 +351,14 @@ function setupPlayer() {
   setupSpeed(audio, get);
   setupVolume(audio, get);
 
-  function seek(seconds) {
+  function clearTimestamp() {
+    if (/^#t=\d+(?:\.\d+)?$/.test(location.hash)) {
+      history.replaceState(history.state, "", location.pathname + location.search);
+    }
+  }
+
+  function seek(seconds, fromLink = false) {
+    if (!fromLink || !audio.paused) clearTimestamp();
     position.choose(Math.max(0, Math.min(seconds, Number(range.max))));
     update();
   }
@@ -367,9 +383,8 @@ function setupPlayer() {
   function seekFromHash() {
     const match = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/);
     if (!match || !Number.isFinite(Number(match[1]))) return;
-    seek(Number(match[1]));
-    // Consume incoming timestamps once so reloads can resume newer progress.
-    history.replaceState(history.state, "", location.pathname + location.search);
+    // Keep the link across reloads until playback or a manual seek supersedes it.
+    seek(Number(match[1]), true);
   }
 
   async function start() {
@@ -388,6 +403,7 @@ function setupPlayer() {
   audio.addEventListener("timeupdate", update);
   audio.addEventListener("seeking", update);
   audio.addEventListener("durationchange", durationChanged);
+  audio.addEventListener("play", clearTimestamp);
   window.addEventListener("hashchange", seekFromHash);
   durationChanged();
   seekFromHash();

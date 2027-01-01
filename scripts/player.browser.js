@@ -4,20 +4,20 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { chromium } = require("playwright-core");
 
-test("chapter links, resume and controls share one native audio element", async (t) => {
+async function playerContext(t) {
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
-  const page = await browser.newPage();
-  page.setDefaultTimeout(3000);
+  const context = await browser.newContext();
+  context.setDefaultTimeout(3000);
   const episode = fs.globSync("public/episode/**/12-26-game*/index.html")[0];
-  await page.route("**/*", (route) => {
+  await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.host !== "site.test") return route.abort();
     const path = url.pathname === "/" ? episode : "public" + url.pathname;
     return fs.existsSync(path) ? route.fulfill({ path }) : route.abort();
   });
   // Simulate the media clock. Any write before play would initiate a real seek.
-  await page.addInitScript(() => {
+  await context.addInitScript(() => {
     let seconds = 0;
     let paused = true;
     window.seeks = [];
@@ -31,7 +31,30 @@ test("chapter links, resume and controls share one native audio element", async 
       pause: { value() { paused = true; this.dispatchEvent(new Event("pause")); } },
     });
   });
+  return context;
+}
+
+test("closing a paused tab does not undo another tab's progress", async (t) => {
+  const context = await playerContext(t);
+  const older = await context.newPage();
+  const newer = await context.newPage();
+  for (const [page, seconds] of [[older, 60], [newer, 600]]) {
+    await page.goto("https://site.test/#t=" + seconds);
+    await page.click(".deck .play");
+    await page.click(".deck .play");
+  }
+  await older.goto("about:blank"); // Trigger pagehide before checking storage.
+  const reopened = await context.newPage();
+  await reopened.goto("https://site.test/");
+  assert.equal(await reopened.textContent(".resume span"), "10:00");
+});
+
+test("chapter links, resume and controls share one native audio element", async (t) => {
+  const context = await playerContext(t);
+  const page = await context.newPage();
   await page.goto("https://site.test/#t=90");
+  await page.evaluate(() => localStorage.setItem("ths:position:ths-12-26", "60"));
+  await page.reload();
   assert.deepEqual(await page.evaluate(() => window.seeks), []);
   assert.equal(await page.textContent(".elapsed"), "1:30");
   await page.click(".deck .play");
