@@ -20,6 +20,7 @@
   {{ with .Resources.GetMatch "chapters.json" }}
     <script type="application/json" id="chapter-data">{{ (transform.Unmarshal .).chapters }}</script>
   {{ end }}
+  <script defer src="{{ "js/transcript.js" | relURL }}" {{ with .Resources.GetMatch "transcript.vtt" }}data-vtt="{{ .RelPermalink }}"{{ end }}></script>
   <script defer src="{{ "js/chapters.js" | relURL }}"></script>
 
   <p>

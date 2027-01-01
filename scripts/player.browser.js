@@ -140,3 +140,26 @@ function silence() {
   data.writeUInt32LE(data.length - 44, 40);
   return data;
 }
+
+test("transcript search, timestamp links and follow mode share the player clock", async (t) => {
+  const context = await playerContext(t);
+  const page = await context.newPage();
+  await page.goto("https://site.test/");
+  const transcript = page.locator(".transcript");
+  const follow = transcript.getByRole("checkbox");
+  assert.equal(await follow.isChecked(), false);
+  await follow.check();
+  await transcript.getByRole("searchbox").fill("farmers");
+  assert.equal(await follow.isChecked(), false);
+  const match = transcript.locator(".found");
+  assert.match(await match.textContent(), /farmers/i);
+  await transcript.getByRole("button", { name: "Next match" }).click();
+  await transcript.getByRole("button", { name: "Previous match" }).click();
+  const link = match.locator("a");
+  const seconds = Number((await link.getAttribute("href")).slice(3));
+  await link.click();
+  assert.deepEqual(await page.evaluate(() => window.seeks), []);
+  await transcript.getByRole("button", { name: "Play", exact: true }).click();
+  assert.equal(await page.locator("audio").evaluate(a => a.currentTime), seconds);
+  assert.equal(await match.getAttribute("aria-current"), "true");
+});

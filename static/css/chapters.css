@@ -209,3 +209,72 @@ body:has(.mini:not([hidden])) { padding-bottom: 96px; }
 .player .play[aria-label="Retry"] svg { display: none; }
 .player .play[aria-label="Retry"]::after { content: "Retry"; }
 .mini .return span[hidden] { display: none; }
+
+/* Transcript colours inherit the episode player's light and dark themes. */
+.theme-base-0f .content a.jump-transcript,
+.theme-base-0f .content .passage a { color: inherit; text-decoration: underline; }
+.transcript {
+  --paper: #fff;
+  --highlight: #fff2ce;
+  --rule: #e4dac4;
+  --speaker: #805000;
+  font-size: .95rem;
+}
+.dark-mode .transcript {
+  --paper: #1b1b1b;
+  --highlight: #40341f;
+  --rule: #514c40;
+  --speaker: #fdce66;
+}
+.transcript-tools, .matches, .transcript label { display: flex; align-items: center; gap: 8px; }
+.transcript-tools {
+  background: var(--paper);
+  border-block: 1px solid var(--rule);
+  padding: 10px 0;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  font-size: 16px;
+}
+.transcript button, .transcript input[type=search] {
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font: inherit;
+  padding: 6px 10px;
+}
+.transcript input[type=search] { flex: 1; min-width: 130px; width: 150px; }
+.transcript button, .transcript label { cursor: pointer; }
+.transcript button:disabled { opacity: .45; }
+.transcript label { margin: 0; }
+.transcript input[type=checkbox] { accent-color: #805000; }
+.passage {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  padding: 10px 12px;
+  column-gap: 12px;
+  border-radius: 10px;
+  scroll-margin-block: 115px;
+}
+.passage a { font-size: .82em; font-variant-numeric: tabular-nums; }
+.passage button { background: transparent; border: none; font-size: .82em; }
+.passage button:hover { text-decoration: underline; }
+.passage p { grid-column: 1/-1; margin: 0; overflow-wrap: anywhere; }
+.passage[aria-current] { background: var(--highlight); box-shadow: inset 4px 0 #fdce66; }
+.passage.found { outline: 2px solid var(--speaker); outline-offset: -2px; }
+.passage strong { color: var(--speaker); }
+.passage [data-color="1"] { color: #00675c; }
+.passage [data-color="2"] { color: #724294; }
+.passage [data-color="3"] { color: #245994; }
+.passage [data-color="4"] { color: #98334c; }
+.passage [data-color="5"] { color: #476820; }
+.dark-mode .passage [data-color="1"] { color: #83e5d3; }
+.dark-mode .passage [data-color="2"] { color: #dfb4ff; }
+.dark-mode .passage [data-color="3"] { color: #9bcaff; }
+.dark-mode .passage [data-color="4"] { color: #ffacbf; }
+.dark-mode .passage [data-color="5"] { color: #b5dc82; }
+.transcript h2 { scroll-margin-top: 120px; }
+.post #transcript, .transcript h2 { color: inherit; }

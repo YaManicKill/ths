@@ -397,6 +397,7 @@ function setupPlayer() {
 
   const position = setupPosition(audio, player, get, declared, seek);
   const updateChapter = setupChapters(get, declared, seek);
+  let transcript;
   const mini = setupMini(audio, player, get);
   setupSpeed(audio, get);
   setupVolume(audio, get);
@@ -421,6 +422,7 @@ function setupPlayer() {
     get(".elapsed").textContent = clock(seconds);
     range.setAttribute("aria-valuetext", clock(seconds));
     updateChapter(seconds);
+    transcript?.(seconds);
   }
 
   function durationChanged() {
@@ -451,6 +453,8 @@ function setupPlayer() {
   audio.controls = false;
   player.hidden = false;
   setupMediaSession(audio, get, start, seek);
+  transcript = window.setupTranscript?.(audio, seek, clock);
+  transcript?.(position.seconds());
 }
 
 if (typeof document !== "undefined") setupPlayer();
