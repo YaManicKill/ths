@@ -278,3 +278,4 @@ body:has(.mini:not([hidden])) { padding-bottom: 96px; }
 .dark-mode .passage [data-color="5"] { color: #b5dc82; }
 .transcript h2 { scroll-margin-top: 120px; }
 .post #transcript, .transcript h2 { color: inherit; }
+.passage mark { background: #fdce66; color: #231d13; border-radius: 2px; }

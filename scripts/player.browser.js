@@ -108,6 +108,7 @@ test("a missing source offers retry and recovers without losing the timestamp", 
   await page.goto("https://site.test/#t=3");
   await page.waitForSelector('.deck [aria-label="Retry"]');
   assert.match(await page.textContent('[role="status"]'), /unable/i);
+  await page.locator(".transcript-tools > button").getByText("Retry").waitFor();
   available = true;
   await page.click(".deck .play");
   await page.waitForFunction(() => document.querySelector("audio").currentTime > 3.1);
@@ -152,7 +153,7 @@ test("transcript search, timestamp links and follow mode share the player clock"
   await transcript.getByRole("searchbox").fill("farmers");
   assert.equal(await follow.isChecked(), false);
   const match = transcript.locator(".found");
-  assert.match(await match.textContent(), /farmers/i);
+  assert.match(await match.locator("mark").first().textContent(), /farmers/i);
   await transcript.getByRole("button", { name: "Next match" }).click();
   await transcript.getByRole("button", { name: "Previous match" }).click();
   const link = match.locator("a");
@@ -162,4 +163,38 @@ test("transcript search, timestamp links and follow mode share the player clock"
   await transcript.getByRole("button", { name: "Play", exact: true }).click();
   assert.equal(await page.locator("audio").evaluate(a => a.currentTime), seconds);
   assert.equal(await match.getAttribute("aria-current"), "true");
+});
+
+test("opening a transcript preserves a pending timestamp and loads captions on demand", async (t) => {
+  const context = await playerContext(t);
+  const page = await context.newPage();
+  let captions = 0;
+  page.on("request", request => {
+    if (request.url().endsWith(".vtt")) captions++;
+  });
+  await page.goto("https://site.test/#t=900");
+  assert.equal(captions, 0);
+  await page.click(".jump-transcript");
+  await page.waitForFunction(() => document.querySelectorAll(".passage a")[1].hash === "#t=30.5");
+  assert.equal(captions, 1);
+  await page.reload();
+  assert.equal(await page.textContent(".elapsed"), "15:00");
+  assert.equal(await page.locator('.post > p a[href*="transcriptionist"]').count(), 1);
+  assert.equal(await page.locator(".passage p:empty").count(), 0);
+  const follow = page.locator(".transcript-tools input[type=checkbox]");
+  await follow.check();
+  await page.locator(".transcript-tools input[type=search]").fill("zzzznomatches");
+  assert.equal(await follow.isChecked(), false);
+  await follow.check();
+  await page.mouse.wheel(0, 200);
+  await page.waitForFunction(() => !document.querySelector(".transcript-tools input[type=checkbox]").checked);
+});
+
+test("all speakers with the same legacy timestamp are highlighted together", async (t) => {
+  const context = await playerContext(t);
+  const page = await context.newPage();
+  const path = fs.globSync("public/episode/**/10-06-mid*/index.html")[0];
+  await page.goto("https://site.test" + path.slice("public".length) + "#t=49");
+  const current = page.locator(".passage[aria-current] strong");
+  assert.deepEqual(await current.allTextContents(), ["Kev", "Al"]);
 });

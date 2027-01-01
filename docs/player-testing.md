@@ -12,6 +12,7 @@ These links open the deploy preview directly.
 - [Star Birds](https://deploy-preview-614--thspod.netlify.app/episode/year3/summer/10-11-star-birds/) has different caption and transcript counts.
 - [Dredge](https://deploy-preview-614--thspod.netlify.app/episode/year2/summer/2-2-4-dredge/) uses older caption ranges.
 - [Year 1 Summer 21](https://deploy-preview-614--thspod.netlify.app/episode/year1/summer/1-2-21-ac-nh-fall-update/) has two chapter titles at 15:14 and no transcript.
+- [Mid Year Check In](https://deploy-preview-614--thspod.netlify.app/episode/year3/summer/10-06-mid-year-check-in/#t=49) has two speakers at 0:49.
 
 ## Desktop playback · 15 minutes
 
@@ -33,9 +34,12 @@ These links open the deploy preview directly.
 
 - [ ] Jump to the transcript and read several passages. Check names, paragraphs, chapter headings, colours and long lines in both themes.
 - [ ] Select timestamps while paused and playing. Compare the spoken words with the active passage, including after scrubbing backwards and changing speed.
-- [ ] Read ahead. The page should stay put until Follow playback is checked. Enable it, watch a few changes, then disable it.
-- [ ] Search for farmers. Try previous, next, Enter, Shift+Enter, no matches and clearing the field. Searching should pause following and leave playback alone.
+- [ ] Read ahead. The page should stay put until Follow playback is checked. Enable it, watch a few changes, then scroll away manually. Following should turn off.
+- [ ] Search for farmers and check the matching words are highlighted. Try previous, next, Enter, Shift+Enter, no matches and clearing the field. Searching should pause following and leave playback alone.
 - [ ] Copy a passage link and open it in a fresh tab. Check the time, including a passage after one hour. Try copying on mobile too.
+- [ ] Open a timestamp link, choose Read transcript and refresh before pressing play. The timestamp should survive.
+- [ ] Check both speakers are highlighted at 0:49 in Mid Year Check In. Check that the Transcriptionist credit at the bottom of Game Of The Year is a separate working link.
+- [ ] Confirm the WebVTT request only happens when the transcript comes into view. While blocking the MP3, check that the transcript toolbar offers Retry too.
 - [ ] Repeat on Star Birds and Dredge. Check that an episode without a transcript has no dead transcript controls.
 - [ ] Disable JavaScript and reload. Check the original transcript and native audio controls remain usable.
 
