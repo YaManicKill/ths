@@ -81,6 +81,10 @@ function setupPosition(audio, player, get, declared, seek) {
   });
   return {
     seconds: () => pending ?? audio.currentTime,
+    hold() {
+      pending ??= audio.currentTime;
+      started = false;
+    },
     choose(seconds) {
       resume.hidden = true;
       // Before first play, keep the selection in the UI without requesting audio.
@@ -173,7 +177,7 @@ function setupMini(audio, player, get) {
   mini.className = "player mini";
   mini.hidden = true;
   mini.setAttribute("aria-label", "Mini player");
-  mini.innerHTML = `<button type="button" class="return" aria-label="Return to episode player"><strong></strong><span></span></button>
+  mini.innerHTML = `<button type="button" class="return" aria-label="Return to episode player"><strong></strong><span></span><span class="mini-status"></span></button>
     <div class="transport"></div><button type="button" class="dismiss" aria-label="Hide mini player">×</button>`;
   const miniTime = mini.querySelector("span");
   mini.querySelector("strong").textContent = get(".deck strong").textContent;
@@ -210,25 +214,73 @@ function setupMini(audio, player, get) {
     window.addEventListener("scroll", positionMini, { passive: true });
   }
 
-  function playbackChanged() {
-    play.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
-    get(".play path").setAttribute("d", audio.paused ? "M6 4v16l14-8z" : "M5 4h5v16H5zM14 4h5v16h-5z");
-    miniPlay.setAttribute("aria-label", play.getAttribute("aria-label"));
-    miniPlay.querySelector("path").setAttribute("d", get(".play path").getAttribute("d"));
-    positionMini();
-  }
-
   audio.addEventListener("play", () => {
     started = true;
-    playbackChanged();
+    positionMini();
   });
-  audio.addEventListener("pause", playbackChanged);
   audio.addEventListener("ended", () => {
     started = false;
     positionMini();
   });
-  playbackChanged();
-  return miniTime;
+  return { time: miniTime, play: miniPlay, status: mini.querySelector(".mini-status") };
+}
+
+function setupPlayback(audio, get, mini, position) {
+  const play = get(".play");
+  const status = get('[role="status"]');
+  let failed = false;
+  let attempt = 0;
+
+  function render(loading = false) {
+    const label = failed ? "Retry" : audio.paused ? "Play" : "Pause";
+    const icon = audio.paused ? "M6 4v16l14-8z" : "M5 4h5v16H5zM14 4h5v16h-5z";
+    for (const button of [play, mini.play]) {
+      button.setAttribute("aria-label", label);
+      button.querySelector("path").setAttribute("d", icon);
+    }
+    const message = loading ? "Loading audio…" : "";
+    status.textContent = failed ? "Unable to load this episode. Check your connection and retry." : message;
+    mini.status.textContent = failed ? "Audio unavailable" : message;
+    mini.time.hidden = failed || loading;
+  }
+
+  function fail() {
+    if (failed) return;
+    failed = true;
+    attempt++;
+    position.hold();
+    audio.pause();
+    render();
+  }
+
+  async function start() {
+    const id = ++attempt;
+    if (failed) {
+      failed = false;
+      audio.load();
+    }
+    try {
+      position.apply();
+      render(true);
+      await audio.play();
+      if (id === attempt) render();
+    } catch (error) {
+      if (id === attempt && error.name !== "AbortError") fail();
+    }
+  }
+
+  play.onclick = () => failed || audio.paused ? start() : audio.pause();
+  audio.addEventListener("play", () => render(true));
+  audio.addEventListener("waiting", () => render(!audio.paused));
+  audio.addEventListener("playing", () => render());
+  audio.addEventListener("pause", () => render());
+  audio.addEventListener("error", fail);
+  // A failed <source> may never reject play() or fire an error on <audio>.
+  const source = audio.querySelector("source");
+  source?.addEventListener("error", fail);
+  if (audio.error || (source && audio.networkState === audio.NETWORK_NO_SOURCE)) fail();
+  else render();
+  return start;
 }
 
 function setupChapters(get, declared, seek) {
@@ -340,14 +392,12 @@ function setupPlayer() {
   const player = document.querySelector(".player");
   if (!audio || !player) return;
   const get = (selector) => player.querySelector(selector);
-  const play = get(".play");
   const range = get(".timeline input");
-  const status = get('[role="status"]');
   const declared = player.dataset.duration.split(":").reduce((n, part) => n * 60 + Number(part), 0);
 
   const position = setupPosition(audio, player, get, declared, seek);
   const updateChapter = setupChapters(get, declared, seek);
-  const miniTime = setupMini(audio, player, get);
+  const mini = setupMini(audio, player, get);
   setupSpeed(audio, get);
   setupVolume(audio, get);
 
@@ -365,7 +415,7 @@ function setupPlayer() {
 
   function update() {
     const seconds = position.seconds();
-    miniTime.textContent = clock(seconds) + " / " + clock(Number(range.max));
+    mini.time.textContent = clock(seconds) + " / " + clock(Number(range.max));
     range.value = Math.floor(seconds);
     range.style.setProperty("--played", (100 * seconds / range.max) + "%");
     get(".elapsed").textContent = clock(seconds);
@@ -387,16 +437,7 @@ function setupPlayer() {
     seek(Number(match[1]), true);
   }
 
-  async function start() {
-    position.apply();
-    status.textContent = "";
-    try {
-      await audio.play();
-    } catch (error) {
-      if (error.name !== "AbortError") status.textContent = "Unable to play this episode. Please try again.";
-    }
-  }
-  play.onclick = () => audio.paused ? start() : audio.pause();
+  const start = setupPlayback(audio, get, mini, position);
   range.oninput = () => seek(Number(range.value));
   get(".back").onclick = () => seek(position.seconds() - 15);
   get(".forward").onclick = () => seek(position.seconds() + 30);

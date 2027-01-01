@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { chromium } = require("playwright-core");
 
-async function playerContext(t) {
+async function playerContext(t, { realAudio = false } = {}) {
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
   const context = await browser.newContext();
@@ -14,8 +14,13 @@ async function playerContext(t) {
     const url = new URL(route.request().url());
     if (url.host !== "site.test") return route.abort();
     const path = url.pathname === "/" ? episode : "public" + url.pathname;
+    if (!realAudio && path === episode) {
+      const body = fs.readFileSync(path, "utf8").replace(/<source [^>]+>/, "");
+      return route.fulfill({ body, contentType: "text/html" });
+    }
     return fs.existsSync(path) ? route.fulfill({ path }) : route.abort();
   });
+  if (realAudio) return context;
   // Simulate the media clock. Any write before play would initiate a real seek.
   await context.addInitScript(() => {
     let seconds = 0;
@@ -80,3 +85,58 @@ test("chapter links, resume and controls share one native audio element", async 
   await page.click(".mini .play");
   assert.equal(await page.locator("audio").evaluate(a => a.paused), true);
 });
+
+test("a missing source offers retry and recovers without losing the timestamp", async (t) => {
+  const context = await playerContext(t, { realAudio: true });
+  const page = await context.newPage();
+  let available = false;
+  const wav = silence();
+  await page.route("**/*.mp3", route => {
+    if (!available) return route.fulfill({ status: 404 });
+    // Chrome needs byte ranges to seek to the requested timestamp.
+    const start = Number(route.request().headers().range?.match(/bytes=(\d+)/)?.[1] ?? 0);
+    return route.fulfill({
+      body: wav.subarray(start),
+      status: 206,
+      headers: {
+        "Accept-Ranges": "bytes",
+        "Content-Range": `bytes ${start}-${wav.length - 1}/${wav.length}`,
+      },
+      contentType: "audio/wav",
+    });
+  });
+  await page.goto("https://site.test/#t=3");
+  await page.waitForSelector('.deck [aria-label="Retry"]');
+  assert.match(await page.textContent('[role="status"]'), /unable/i);
+  available = true;
+  await page.click(".deck .play");
+  await page.waitForFunction(() => document.querySelector("audio").currentTime > 3.1);
+  assert.equal(await page.textContent('[role="status"]'), "");
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForSelector(".mini", { state: "visible" });
+  await page.locator("audio").dispatchEvent("waiting");
+  assert.match(await page.textContent(".mini"), /loading/i);
+  await page.locator("audio").dispatchEvent("error");
+  await page.waitForSelector('.mini [aria-label="Retry"]');
+  assert.equal(await page.getAttribute(".deck .play", "aria-label"), "Retry");
+  await page.click(".mini .play");
+  await page.waitForFunction(() => document.querySelector("audio").currentTime > 3.5);
+});
+
+// Ten seconds of mono 8-bit PCM for the browser's native media pipeline.
+function silence() {
+  const data = Buffer.alloc(80000 + 44, 128);
+  data.write("RIFF", 0);
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(8000, 24);
+  data.writeUInt32LE(8000, 28);
+  data.writeUInt16LE(1, 32);
+  data.writeUInt16LE(8, 34);
+  data.write("data", 36);
+  data.writeUInt32LE(data.length - 44, 40);
+  return data;
+}

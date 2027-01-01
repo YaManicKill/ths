@@ -193,3 +193,19 @@ body:has(.mini:not([hidden])) { padding-bottom: 96px; }
   .player .volume { order: 1; width: 100%; justify-content: center; }
   .player .volume input { width: 45%; }
 }
+
+.player [role="status"]:not(:empty) {
+  padding: 0 8px 12px;
+  text-align: center;
+  color: var(--ink);
+}
+.player .transport .play[aria-label="Retry"] {
+  width: auto;
+  min-width: 56px;
+  padding: 0 6px;
+  border-radius: 18px;
+  font-size: 14px;
+}
+.player .play[aria-label="Retry"] svg { display: none; }
+.player .play[aria-label="Retry"]::after { content: "Retry"; }
+.mini .return span[hidden] { display: none; }

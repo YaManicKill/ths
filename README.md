@@ -43,6 +43,6 @@ See [project ideas](docs/ideas.md) for proposed improvements.
 ### Player regression tests
 
 Run `npm run test:player` with Google Chrome installed. This builds the site
-and uses Playwright to exercise the episode controls with a simulated audio
-clock. Requests outside the local fixture are blocked, including podcast
-downloads. Run `npm test` for the browser-independent tests.
+and uses Playwright to exercise the episode controls with a simulated clock and a
+short silent audio fixture for testing failure and retry. The tests block
+external downloads. Run `npm test` for the browser-independent tests.
