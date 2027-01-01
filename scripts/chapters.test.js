@@ -33,3 +33,15 @@ test("resume accepts only positions inside the episode", () => {
     assert.equal(savedPosition(value, 120), 0);
   }
 });
+
+test("legacy chapters sharing a timestamp retain both titles", () => {
+  assert.deepEqual(parseTimings("[15:14] WoMen In Science\n[15:14] Deiland"), [
+    { startTime: 914, title: "WoMen In Science / Deiland" },
+  ]);
+});
+
+test("unusable timings remain available as plain show notes", () => {
+  const unmatched = [];
+  parseTimings("[50:55] Review\n[28:25] Outro\nExtra notes", unmatched);
+  assert.deepEqual(unmatched, ["[28:25] Outro", "Extra notes"]);
+});

@@ -39,3 +39,10 @@ or decode the audio.
 - `npm run host-counts` and `npm run top-durations` report archive statistics.
 
 See [project ideas](docs/ideas.md) for proposed improvements.
+
+### Player regression tests
+
+Run `npm run test:player` with Google Chrome installed. This builds the site
+and uses Playwright to exercise the episode controls with a simulated audio
+clock. Requests outside the local fixture are blocked, including podcast
+downloads. Run `npm test` for the browser-independent tests.

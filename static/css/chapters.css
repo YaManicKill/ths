@@ -54,7 +54,7 @@
 .player .deck strong { font: bold clamp(21px,4.6cqw,32px)/1.15 Georgia,serif; }
 .player .now { font-size: 14px; color: var(--muted); margin-top: 7px; }
 .player .timeline { position: relative; margin: 4px 0; }
-.player input {
+.player .timeline input {
   display: block;
   appearance: none;
   width: 100%;
@@ -63,14 +63,14 @@
   cursor: pointer;
   background: linear-gradient(to right,var(--track) var(--played),var(--edge) var(--played)) center/100% 6px no-repeat;
 }
-.player input::-webkit-slider-thumb {
+.player .timeline input::-webkit-slider-thumb {
   appearance: none;
   border-radius: 50%;
   width: 16px;
   height: 16px;
   background: var(--track);
 }
-.player input::-moz-range-thumb { background: var(--track); border: none; }
+.player .timeline input::-moz-range-thumb { background: var(--track); border: none; }
 .player .markers { position: absolute; z-index: 1; inset: 13px 8px; pointer-events: none; }
 .player .markers i { position: absolute; height: 6px; width: 2px; background: var(--panel); }
 .player .clock, .player .transport {
@@ -175,3 +175,21 @@
 .mini .return span { color: var(--muted); }
 .mini .dismiss { width: 36px; height: 44px; font-size: 22px; }
 body:has(.mini:not([hidden])) { padding-bottom: 96px; }
+
+.player .volume { display: flex; align-items: center; }
+.player .volume input { width: clamp(44px, 12cqw, 88px); margin: 0; accent-color: var(--track); }
+.player .mute { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
+.player .mute svg { position: static; width: 21px; height: 21px; }
+.player .mute[aria-label="Unmute"]::after {
+  content: "";
+  position: absolute;
+  width: 23px;
+  height: 2px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+@container (max-width: 300px) {
+  .player .clock { flex-wrap: wrap; }
+  .player .volume { order: 1; width: 100%; justify-content: center; }
+  .player .volume input { width: 45%; }
+}

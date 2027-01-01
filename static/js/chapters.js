@@ -1,13 +1,21 @@
-function parseTimings(text) {
-  let last = -1;
-  return text.split("\n").flatMap((line) => {
+function parseTimings(text, unmatched = []) {
+  const chapters = [];
+  for (const line of text.split("\n")) {
     const match = line.trim().match(/^\[?(\d+:\d\d(?::\d\d)?)\]?:?\s+(.+)$/);
-    if (!match) return [];
+    if (!match) {
+      if (line.trim()) unmatched.push(line);
+      continue;
+    }
     const startTime = match[1].split(":").reduce((n, part) => n * 60 + Number(part), 0);
-    if (startTime <= last) return [];
-    last = startTime;
-    return [{ startTime, title: match[2] }];
-  });
+    const last = chapters.at(-1);
+    if (last && startTime < last.startTime) {
+      unmatched.push(line);
+      continue;
+    }
+    if (last?.startTime === startTime) last.title += " / " + match[2];
+    else chapters.push({ startTime, title: match[2] });
+  }
+  return chapters;
 }
 
 function clock(seconds) {
@@ -24,41 +32,19 @@ function savedPosition(value, duration) {
   return seconds > 0 && seconds < duration ? seconds : 0;
 }
 
-function setupPlayer() {
-  const audio = document.querySelector(".post audio");
-  const player = document.querySelector(".player");
-  if (!audio || !player) return;
-  const get = (selector) => player.querySelector(selector);
-  const play = get(".play");
-  const range = get("input");
-  const speed = get(".speed-toggle");
-  const options = get("#speed-options");
-  const previous = get(".prev");
-  const next = get(".next");
-  const more = get(".more");
-  const status = get('[role="status"]');
-  const declared = player.dataset.duration.split(":").reduce((n, part) => n * 60 + Number(part), 0);
-
-  let timings = document.querySelector("#timings + p");
-  while (timings?.matches("p") && !/^\[?\d+:/.test(timings.textContent.trim())) {
-    timings = timings.nextElementSibling;
-  }
-  const data = document.getElementById("chapter-data");
-  const chapters = data
-    ? JSON.parse(data.textContent).filter((chapter) => chapter.toc !== false)
-    : parseTimings(timings?.matches("p") ? timings.innerText : "");
+function setupPosition(audio, player, get, declared, seek) {
   const key = "ths:position:" + player.dataset.guid;
   const resume = get(".resume");
-  let pending = 0;
+  let pending = null;
   try {
-    pending = savedPosition(localStorage.getItem(key), declared);
+    pending = savedPosition(localStorage.getItem(key), declared) || null;
   } catch { /* Storage may be blocked. */ }
   resume.hidden = !pending;
-  get(".resume span").textContent = clock(pending);
+  get(".resume span").textContent = clock(pending ?? 0);
   get(".resume button").onclick = () => {
     seek(0);
     try { localStorage.removeItem(key); } catch { /* Storage may be blocked. */ }
-    play.focus();
+    get(".play").focus();
   };
   let started = false;
   let lastSave = 0;
@@ -71,76 +57,108 @@ function setupPlayer() {
     } catch { /* Keep playback available without storage. */ }
   }
 
-  let current;
-  let expanded = false;
-
-  function seek(seconds) {
-    pending = 0;
-    resume.hidden = true;
-    audio.currentTime = Math.max(0, Math.min(seconds, Number(range.max)));
-    update();
-  }
-
-  const links = chapters.map(({ startTime, title }, index) => {
-    const row = document.createElement("li");
-    const link = document.createElement("a");
-    link.href = "#t=" + startTime;
-    link.dataset.number = String(index + 1).padStart(2, "0");
-    const time = document.createElement("span");
-    time.textContent = clock(startTime);
-    link.append(title, time);
-    link.onclick = (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      if (location.hash !== link.hash) history.pushState(null, "", link.hash);
-      seek(startTime);
-    };
-    row.append(link);
-    get("ol").append(row);
-    if (index) {
-      const marker = document.createElement("i");
-      marker.style.left = (100 * startTime / declared) + "%";
-      get(".markers").append(marker);
-    }
-    return link;
+  audio.addEventListener("play", () => { started = true; });
+  audio.addEventListener("timeupdate", () => {
+    if (!audio.paused && Date.now() - lastSave >= 5000) save();
   });
+  audio.addEventListener("pause", save);
+  audio.addEventListener("ended", () => {
+    save();
+    started = false;
+  });
+  window.addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) save();
+  });
+  return {
+    seconds: () => pending ?? audio.currentTime,
+    choose(seconds) {
+      resume.hidden = true;
+      // Before first play, keep the selection in the UI without requesting audio.
+      if (!started && audio.paused) pending = seconds;
+      else {
+        pending = null;
+        audio.currentTime = seconds;
+      }
+    },
+    apply() {
+      if (pending !== null) audio.currentTime = pending;
+      pending = null;
+      resume.hidden = true;
+    },
+  };
+}
 
-  function showChapters() {
-    const first = firstVisible(current, chapters.length);
-    links.forEach((link, index) => {
-      link.parentElement.hidden = !expanded && (index < first || index >= first + 3);
-    });
-    more.setAttribute("aria-expanded", String(expanded));
-    more.textContent = expanded ? "Show fewer chapters ⌃" : `Show all ${links.length} chapters ⌄`;
+function setupSpeed(audio, get) {
+  const speed = get(".speed-toggle");
+  const options = get("#speed-options");
+  function showSpeeds(open) {
+    options.hidden = !open;
+    speed.setAttribute("aria-expanded", String(open));
   }
 
-  function update() {
-    const seconds = pending || audio.currentTime;
-    if (started && !audio.paused && Date.now() - lastSave >= 5000) save();
-    miniTime.textContent = clock(seconds) + " / " + clock(Number(range.max));
-    range.value = Math.floor(seconds);
-    range.style.setProperty("--played", (100 * seconds / range.max) + "%");
-    get(".elapsed").textContent = clock(seconds);
-    range.setAttribute("aria-valuetext", clock(seconds));
-    const index = chapters.findLastIndex(({ startTime }) => startTime <= seconds);
-    if (index === current) return;
-    links[current]?.removeAttribute("aria-current");
-    current = index;
-    links[current]?.setAttribute("aria-current", "true");
-    get(".now").textContent = current < 0 ? "" :
-      `${current + 1} / ${chapters.length}　${chapters[current].title}`;
-    previous.disabled = current <= 0;
-    next.disabled = current === chapters.length - 1;
-    showChapters();
+  function syncSpeed() {
+    speed.textContent = audio.playbackRate + "×";
+    speed.setAttribute("aria-label", "Playback speed " + speed.textContent);
+    for (const button of options.children) {
+      button.setAttribute("aria-pressed", String(Number(button.value) === audio.playbackRate));
+    }
   }
 
-  function durationChanged() {
-    const duration = Number.isFinite(audio.duration) ? audio.duration : declared;
-    range.max = Math.ceil(duration);
-    get(".duration").textContent = clock(duration);
-    update();
+  speed.onclick = () => showSpeeds(options.hidden);
+  for (const button of options.children) {
+    button.onclick = () => {
+      audio.defaultPlaybackRate = audio.playbackRate = Number(button.value);
+      syncSpeed();
+      showSpeeds(false);
+      speed.focus({ preventScroll: true });
+    };
   }
+  const speedControl = get(".speed");
+  speedControl.onkeydown = (event) => {
+    if (event.key === "Escape") {
+      showSpeeds(false);
+      speed.focus();
+    }
+  };
+  document.addEventListener("click", (event) => {
+    if (!speedControl.contains(event.target)) showSpeeds(false);
+  });
+  speedControl.onfocusout = (event) => {
+    if (event.relatedTarget && !speedControl.contains(event.relatedTarget)) showSpeeds(false);
+  };
+  audio.addEventListener("ratechange", syncSpeed);
+  syncSpeed();
+}
 
+function setupVolume(audio, get) {
+  const slider = get(".volume input");
+  const mute = get(".mute");
+  function sync() {
+    const silent = audio.muted || audio.volume === 0;
+    mute.setAttribute("aria-label", silent ? "Unmute" : "Mute");
+    get(".mute .waves").style.display = silent ? "none" : "";
+    slider.value = audio.volume;
+    slider.setAttribute("aria-valuetext", Math.round(audio.volume * 100) + "%");
+  }
+  mute.onclick = () => {
+    if (!audio.volume) {
+      audio.volume = 1;
+      audio.muted = false;
+    } else audio.muted = !audio.muted;
+  };
+  slider.oninput = () => {
+    audio.volume = Number(slider.value);
+    audio.muted = false;
+    sync();
+  };
+  audio.addEventListener("volumechange", sync);
+  sync();
+}
+
+function setupMini(audio, player, get) {
+  const play = get(".play");
+  let started = false;
   // Keep the original deck in the document so scrolling never jumps.
   const mini = document.createElement("section");
   mini.className = "player mini";
@@ -191,61 +209,67 @@ function setupPlayer() {
     positionMini();
   }
 
-  function seekFromHash() {
-    const match = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/);
-    if (match && Number.isFinite(Number(match[1]))) seek(Number(match[1]));
-  }
-
-  async function start() {
-    if (pending) seek(pending);
-    status.textContent = "";
-    try {
-      await audio.play();
-    } catch (error) {
-      if (error.name !== "AbortError") status.textContent = "Unable to play this episode. Please try again.";
-    }
-  }
-  play.onclick = () => audio.paused ? start() : audio.pause();
-  range.oninput = () => seek(Number(range.value));
-  function showSpeeds(open) {
-    options.hidden = !open;
-    speed.setAttribute("aria-expanded", String(open));
-  }
-
-  function syncSpeed() {
-    speed.textContent = audio.playbackRate + "×";
-    speed.setAttribute("aria-label", "Playback speed " + speed.textContent);
-    for (const button of options.children) {
-      button.setAttribute("aria-pressed", String(Number(button.value) === audio.playbackRate));
-    }
-  }
-
-  speed.onclick = () => showSpeeds(options.hidden);
-  for (const button of options.children) {
-    button.onclick = () => {
-      audio.defaultPlaybackRate = audio.playbackRate = Number(button.value);
-      syncSpeed();
-      showSpeeds(false);
-      speed.focus({ preventScroll: true });
-    };
-  }
-  const speedControl = get(".speed");
-  speedControl.onkeydown = (event) => {
-    if (event.key === "Escape") {
-      showSpeeds(false);
-      speed.focus();
-    }
-  };
-  document.addEventListener("click", (event) => {
-    if (!speedControl.contains(event.target)) showSpeeds(false);
+  audio.addEventListener("play", () => {
+    started = true;
+    playbackChanged();
   });
-  speedControl.onfocusout = (event) => {
-    if (event.relatedTarget && !speedControl.contains(event.relatedTarget)) showSpeeds(false);
-  };
-  audio.addEventListener("ratechange", syncSpeed);
-  syncSpeed();
-  get(".back").onclick = () => seek((pending || audio.currentTime) - 15);
-  get(".forward").onclick = () => seek((pending || audio.currentTime) + 30);
+  audio.addEventListener("pause", playbackChanged);
+  audio.addEventListener("ended", () => {
+    started = false;
+    positionMini();
+  });
+  playbackChanged();
+  return miniTime;
+}
+
+function setupChapters(get, declared, seek) {
+  const previous = get(".prev");
+  const next = get(".next");
+  const more = get(".more");
+  let timings = document.querySelector("#timings + p");
+  while (timings?.matches("p") && !/^\[?\d+:/.test(timings.textContent.trim())) {
+    timings = timings.nextElementSibling;
+  }
+  const unmatched = [];
+  const data = document.getElementById("chapter-data");
+  const chapters = data
+    ? JSON.parse(data.textContent).filter((chapter) => chapter.toc !== false)
+    : parseTimings(timings?.matches("p") ? timings.innerText : "", unmatched);
+  let current;
+  let expanded = false;
+
+  const links = chapters.map(({ startTime, title }, index) => {
+    const row = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = "#t=" + startTime;
+    link.dataset.number = String(index + 1).padStart(2, "0");
+    const time = document.createElement("span");
+    time.textContent = clock(startTime);
+    link.append(title, time);
+    link.onclick = (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      seek(startTime);
+    };
+    row.append(link);
+    get("ol").append(row);
+    if (index) {
+      const marker = document.createElement("i");
+      marker.style.left = (100 * startTime / declared) + "%";
+      get(".markers").append(marker);
+    }
+    return link;
+  });
+
+  function showChapters() {
+    const first = firstVisible(current, chapters.length);
+    links.forEach((link, index) => {
+      link.parentElement.hidden = !expanded && (index < first || index >= first + 3);
+    });
+    more.setAttribute("aria-expanded", String(expanded));
+    more.textContent = expanded ? "Show fewer chapters ⌃" : `Show all ${links.length} chapters ⌄`;
+  }
+
   previous.onclick = () => seek(chapters[current - 1].startTime);
   next.onclick = () => seek(chapters[current + 1].startTime);
   more.onclick = () => {
@@ -254,35 +278,29 @@ function setupPlayer() {
   };
   previous.hidden = next.hidden = get(".chapter-panel").hidden = !links.length;
   more.hidden = links.length <= 3;
-  audio.addEventListener("timeupdate", update);
-  audio.addEventListener("seeking", update);
-  audio.addEventListener("durationchange", durationChanged);
-  audio.addEventListener("play", () => {
-    started = true;
-    playbackChanged();
-  });
-  audio.addEventListener("pause", save);
-  audio.addEventListener("ended", () => {
-    save();
-    started = false;
-    positionMini();
-  });
-  window.addEventListener("pagehide", save);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) save();
-  });
-  audio.addEventListener("pause", playbackChanged);
-  window.addEventListener("hashchange", seekFromHash);
-  durationChanged();
-  seekFromHash();
-  playbackChanged();
   if (links.length && timings?.matches("p")) {
-    timings.remove();
-    document.querySelector("#timings").remove();
+    if (unmatched.length) {
+      timings.textContent = unmatched.join("\n");
+    } else {
+      timings.remove();
+      document.querySelector("#timings").remove();
+    }
   }
-  audio.controls = false;
-  player.hidden = false;
+  return function updateChapter(seconds) {
+    const index = chapters.findLastIndex(({ startTime }) => startTime <= seconds);
+    if (index === current) return;
+    links[current]?.removeAttribute("aria-current");
+    current = index;
+    links[current]?.setAttribute("aria-current", "true");
+    get(".now").textContent = current < 0 ? "" :
+      `${current + 1} / ${chapters.length}　${chapters[current].title}`;
+    previous.disabled = current <= 0;
+    next.disabled = current === chapters.length - 1;
+    showChapters();
+  };
+}
 
+function setupMediaSession(audio, get, start, seek) {
   if (navigator.mediaSession && window.MediaMetadata) {
     const session = navigator.mediaSession;
     session.metadata = new MediaMetadata({
@@ -297,15 +315,85 @@ function setupPlayer() {
       seekbackward: ({ seekOffset }) => seek(audio.currentTime - (seekOffset ?? 15)),
       seekforward: ({ seekOffset }) => seek(audio.currentTime + (seekOffset ?? 30)),
     };
-    if (links.length) {
-      actions.previoustrack = () => previous.click();
-      actions.nexttrack = () => next.click();
+    if (!get(".prev").hidden) {
+      actions.previoustrack = () => get(".prev").click();
+      actions.nexttrack = () => get(".next").click();
     }
     for (const [action, handler] of Object.entries(actions)) {
       try { session.setActionHandler(action, handler); }
       catch { /* Supported actions vary by device. */ }
     }
   }
+}
+
+function setupPlayer() {
+  const audio = document.querySelector(".post audio");
+  const player = document.querySelector(".player");
+  if (!audio || !player) return;
+  const get = (selector) => player.querySelector(selector);
+  const play = get(".play");
+  const range = get(".timeline input");
+  const status = get('[role="status"]');
+  const declared = player.dataset.duration.split(":").reduce((n, part) => n * 60 + Number(part), 0);
+
+  const position = setupPosition(audio, player, get, declared, seek);
+  const updateChapter = setupChapters(get, declared, seek);
+  const miniTime = setupMini(audio, player, get);
+  setupSpeed(audio, get);
+  setupVolume(audio, get);
+
+  function seek(seconds) {
+    position.choose(Math.max(0, Math.min(seconds, Number(range.max))));
+    update();
+  }
+
+  function update() {
+    const seconds = position.seconds();
+    miniTime.textContent = clock(seconds) + " / " + clock(Number(range.max));
+    range.value = Math.floor(seconds);
+    range.style.setProperty("--played", (100 * seconds / range.max) + "%");
+    get(".elapsed").textContent = clock(seconds);
+    range.setAttribute("aria-valuetext", clock(seconds));
+    updateChapter(seconds);
+  }
+
+  function durationChanged() {
+    const duration = Number.isFinite(audio.duration) ? audio.duration : declared;
+    range.max = Math.ceil(duration);
+    get(".duration").textContent = clock(duration);
+    update();
+  }
+
+  function seekFromHash() {
+    const match = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/);
+    if (!match || !Number.isFinite(Number(match[1]))) return;
+    seek(Number(match[1]));
+    // Consume incoming timestamps once so reloads can resume newer progress.
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+
+  async function start() {
+    position.apply();
+    status.textContent = "";
+    try {
+      await audio.play();
+    } catch (error) {
+      if (error.name !== "AbortError") status.textContent = "Unable to play this episode. Please try again.";
+    }
+  }
+  play.onclick = () => audio.paused ? start() : audio.pause();
+  range.oninput = () => seek(Number(range.value));
+  get(".back").onclick = () => seek(position.seconds() - 15);
+  get(".forward").onclick = () => seek(position.seconds() + 30);
+  audio.addEventListener("timeupdate", update);
+  audio.addEventListener("seeking", update);
+  audio.addEventListener("durationchange", durationChanged);
+  window.addEventListener("hashchange", seekFromHash);
+  durationChanged();
+  seekFromHash();
+  audio.controls = false;
+  player.hidden = false;
+  setupMediaSession(audio, get, start, seek);
 }
 
 if (typeof document !== "undefined") setupPlayer();

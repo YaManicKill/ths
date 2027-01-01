@@ -17,6 +17,15 @@
         {{ end }}
         </div>
       </div>
+      <div class="volume">
+        <button type="button" class="mute" aria-label="Mute">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z"/>
+            <path class="waves" fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8M18 5q7 7 0 14"/>
+          </svg>
+        </button>
+        <input type="range" aria-label="Volume" min="0" max="1" step="0.01" value="1">
+      </div>
       <span class="duration"></span>
     </div>
     <div class="transport">

@@ -14,7 +14,8 @@
     "prepare": "husky",
     "postbuild": "node scripts/check-feed.js",
     "check:publish": "npm run build && node scripts/check-feed.js --audio",
-    "test": "node --test scripts/*.test.js"
+    "test": "node --test scripts/*.test.js",
+    "test:player": "npm run build && node --test scripts/player.browser.js"
   },
   "engines": {
     "node": ">=24"
@@ -35,6 +36,7 @@
     "saxes": "^6.0.0"
   },
   "devDependencies": {
-    "husky": "^9.1.7"
+    "husky": "^9.1.7",
+    "playwright-core": "^1.66.1"
   }
 }
